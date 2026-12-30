@@ -1,58 +1,62 @@
 # project-framework
 
-一个用于业务服务的 Java 通用框架：纯 Java 工具集 + Spring Boot 自动装配（统一响应与异常、脱敏访问日志、JWT、Redis 工具与分布式锁）。
+A general-purpose Java framework for business services: a plain-Java utility set plus Spring Boot auto-configuration (unified response & exceptions, masked access logs, JWT, Redis helpers and distributed locks).
 
-## 1. 目录结构
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+## 1. Project layout
 
 ```text
 project-framework
-├── framework-core                     # 纯 Java 工具，不依赖 Spring
+├── framework-core                     # Plain Java utilities, no Spring dependency
 │   └── .../core/util
-│       ├── BigDecimalUtils            # 精确小数运算、百分比
-│       ├── DateTimeUtils              # 日期时间解析/格式化/周期边界
-│       ├── IdCardUtils                # 身份证 + 港澳台居民居住证：校验、解析、转换、脱敏
-│       ├── PassportUtils              # 护照号格式校验与脱敏（P2 预留，非核验）
-│       ├── MaskingUtils               # 通用"保留首尾、隐藏中间"脱敏基元
-│       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3、常量时间比较
-│       └── AesGcmUtils                # AES-GCM 认证加密（随机 IV）
-├── framework-spring-boot-starter      # 自动装配的 Spring Boot Starter
+│       ├── BigDecimalUtils            # Exact decimal arithmetic, percentages
+│       ├── DateTimeUtils              # Date/time parsing, formatting, period boundaries
+│       ├── IdCardUtils                # Chinese resident ID + HK/Macau/Taiwan residence permits
+│       ├── PassportUtils              # Passport number format check & masking (P2, not verification)
+│       ├── MaskingUtils               # Generic keep-head/tail masking primitive
+│       ├── HashUtils                  # SHA-256/512, HMAC-SHA256, SM3, constant-time compare
+│       └── AesGcmUtils                # AES-GCM authenticated encryption (random IV)
+├── framework-spring-boot-starter      # Auto-configured Spring Boot starter
 │   └── .../framework
-│       ├── autoconfigure              # 自动装配入口
-│       ├── web                        # 统一响应、分页、异常处理、CORS
-│       ├── logging                    # @ApiLog、脱敏、TraceId、访问日志切面
-│       ├── security                   # JwtService 与配置
+│       ├── autoconfigure              # Auto-configuration entry point
+│       ├── web                        # Unified response, pagination, exceptions, CORS
+│       ├── logging                    # @ApiLog, masking, TraceId, access-log aspect
+│       ├── security                   # JwtService and its properties
 │       ├── redis                      # RedisUtils
-│       └── lock                       # @RequestLock / @RequestKeyParam / Lua 释放
-├── examples/demo-app                  # 可运行示例，也是脚手架模板
-├── scripts/new-project.ps1            # 生成独立新项目
+│       └── lock                       # @RequestLock / @RequestKeyParam / Lua release
+├── examples/demo-app                  # Runnable example, also the project template
+├── scripts/new-project.ps1            # Scaffold a standalone project
 ├── docs
-│   ├── ARCHITECTURE.md                # 架构、请求流程、扩展点与限制
-│   └── SECURITY.md                    # 安全措施、默认值与业务侧责任
+│   ├── ARCHITECTURE.md                # Architecture, request flow, extension points, limits
+│   └── SECURITY.md                    # Security measures, defaults, consumer responsibilities
 └── pom.xml
 ```
 
-## 2. 快速开始
+> `docs/` is currently available in Chinese only.
 
-环境要求：**JDK 17+**、Maven 3.6.3+。项目由 GitHub Actions 在 JDK 17/21 矩阵上持续构建验证。示例默认不要求本机启动 Redis；只有实际调用 Redis 能力时才需要可用实例。
+## 2. Quick start
+
+Requirements: **JDK 17+** and Maven 3.6.3+. Every push is verified by GitHub Actions on a JDK 17/21 matrix. The example does not need a running Redis unless you actually exercise Redis features.
 
 ```powershell
 cd project-framework
 
-# 运行全部测试并安装到本地 Maven 仓库
+# Run all tests and install into the local Maven repository
 mvn clean install
 
-# 启动示例（也可以直接 java -jar examples/demo-app/target/framework-example-1.0.0.jar）
+# Start the example (or run java -jar examples/demo-app/target/framework-example-2.0.0.jar)
 cd examples/demo-app
 mvn spring-boot:run
 ```
 
-验证接口：
+Exercise the endpoints:
 
 ```powershell
-# 1) 问候 + 请求追踪
+# 1) Greeting + request tracing
 Invoke-RestMethod "http://localhost:8080/api/demo/hello?name=demo"
 
-# 2) 接口日志脱敏（响应不会回显密码、令牌）
+# 2) Masked access log (the response never echoes the password or token)
 $body = @{
   username = "alice"
   password = "SuperSecret123!"
@@ -62,12 +66,12 @@ $body = @{
 Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/echo" `
   -ContentType "application/json" -Body $body
 
-# 3) 统一业务异常、参数校验、分页与 404
+# 3) Unified business exception, validation, pagination, 404
 Invoke-RestMethod "http://localhost:8080/api/demo/business-error"
 Invoke-RestMethod "http://localhost:8080/api/demo/page?pageNumber=1&pageSize=2"
 ```
 
-预期响应示例：
+Expected response shape:
 
 ```json
 {
@@ -75,24 +79,24 @@ Invoke-RestMethod "http://localhost:8080/api/demo/page?pageNumber=1&pageSize=2"
   "message": "操作成功",
   "result": {
     "message": "Hello, demo!",
-    "traceId": "客户端未传时自动生成",
+    "traceId": "generated when the client does not send one",
     "serverTime": "2026-12-30 15:30:00"
   }
 }
 ```
 
-控制台和日志文件会输出带 `traceId` 的日志，接口访问记录形如 `api_call outcome=success target=DemoController.echo ...`。日志示例文件位于 `examples/demo-app/logs/`，默认同时写入滚动 INFO 文件与单独 ERROR 文件。
+Console and file logs carry the `traceId`, e.g. `api_call outcome=success target=DemoController.echo ...`. By default the example writes a rolling INFO file plus a separate ERROR file.
 
-## 3. 快速创建新项目
+## 3. Scaffolding a new project
 
-先在本机安装框架（只需一次）：
+Install the framework once:
 
 ```powershell
 cd project-framework
 mvn install
 ```
 
-再生成一个独立的新项目：
+Then generate a standalone project:
 
 ```powershell
 .\scripts\new-project.ps1 `
@@ -106,49 +110,49 @@ mvn test
 mvn spring-boot:run
 ```
 
-脚本会：
+The script:
 
-1. 以 `examples/demo-app` 为模板生成独立 POM（只依赖 `framework-spring-boot-starter`）。
-2. 重写包路径、启动类名、应用名；例如 `DemoApplication` 会变为 `OrderServiceApplication`。
-3. 复制示例接口、测试和推荐的 `logback-spring.xml`。
-4. 生成后可直接运行测试；把示例接口与测试删除即可得到干净业务工程。
+1. Generates a standalone POM from `examples/demo-app` (depending only on `framework-spring-boot-starter`).
+2. Rewrites the package path, main class name and application name — `DemoApplication` becomes `OrderServiceApplication`.
+3. Copies the example endpoints, tests and the recommended `logback-spring.xml`.
+4. Produces a project that builds and tests out of the box; delete the example endpoints and tests to get a clean service.
 
-> 团队协作或换机器时，将 `framework-spring-boot-starter` 与 `framework-core` 发布到内部 Maven 仓库，并把 `<framework.version>` 指向发布版本即可。
+> To share the framework across a team or machines, publish `framework-spring-boot-starter` and `framework-core` to an internal Maven repository and point `<framework.version>` at the published version.
 
-## 4. 已整理的能力
+## 4. Capabilities
 
-### 4.1 framework-core（纯 Java）
+### 4.1 framework-core (plain Java)
 
-| 工具类 | 主要能力 | 要点与约定 |
+| Utility | What it does | Notes and contracts |
 | --- | --- | --- |
-| `BigDecimalUtils` | `add/sub/mul/div/round` 的 `double` 与 `BigDecimal` 重载、百分比、解析 | 统一用 `BigDecimal.valueOf` 转换 double，避免二进制浮点误差；除零与负数精度显式报错；只提供通用数值运算 |
-| `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析，非法日期（如 `2024-02-30`）抛 `DateTimeParseException` 而不是静默纠正；空白输入返回 `null` |
-| `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；统一 trim/大写；支持 81/82/83 港澳台居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常 |
-| `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
-| `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | P2 预留：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
-| `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较 | 固定 UTF-8；不提供 MD5；SM3 仅作为摘要原语，不当作带密钥签名 |
-| `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 每次加密使用随机 12 字节 IV 并带 128 位认证标签；密钥完全由调用方管理，框架不提供任何默认密钥 |
+| `BigDecimalUtils` | `add/sub/mul/div/round` with both `double` and `BigDecimal` overloads, percentages, parsing | Converts `double` via `BigDecimal.valueOf` to avoid binary floating-point error; division by zero and negative scale fail fast; generic arithmetic only |
+| `DateTimeUtils` | Parsing/formatting, day/week/month/quarter/half-year boundaries, age, days and full weeks | Strict parsing — an invalid date such as `2024-02-30` throws `DateTimeParseException` instead of being silently corrected; blank input returns `null` |
+| `IdCardUtils` | Chinese resident ID and HK/Macau/Taiwan residence permits: 15/18-digit validation, birth date, gender, age, 15→18 conversion, masking | Strict date validation; normalises trim/uppercase; supports the 81/82/83 permit prefixes (same structure and algorithm as the resident ID, so no extra branch); `mask` accepts only valid numbers and throws otherwise |
+| `MaskingUtils` | Generic keep-head/tail masking (`maskHeadTail`) | The primitive extracted from `IdCardUtils.mask` and reused by every document utility; guarantees a non-empty input is never returned unchanged, and masks the whole value when head+tail would cover it |
+| `PassportUtils` | Passport number format check and masking (`isValid`/`normalize`/`mask`) | P2 placeholder: a passport number has no check digit and embeds no birth date or gender, so this **can only check format and character set, never authenticity**; delete the class if you do not need it |
+| `HashUtils` | SHA-256, SHA-512, HMAC-SHA256, SM3, constant-time comparison | Fixed UTF-8; no MD5; SM3 is a digest primitive, not a keyed signature |
+| `AesGcmUtils` | AES-128/192/256-GCM, Base64 helpers, random key generation | A fresh random 12-byte IV and a 128-bit auth tag per encryption; the key is managed entirely by the caller and the framework ships no default key |
 
-证件工具的范围边界：**只覆盖"结构化证件"**——即带校验位、且内嵌出生日期与性别位的证件（居民身份证、港澳台居民居住证）。护照、通行证等不透明字符串不在 `IdCardUtils` 范围内，否则调用方会误以为拿到了一个"已校验"的结果。真实性最终必须由第三方实名核验接口保证。
+Document-utility boundary: **only "structured" documents are covered** — those that carry a check digit and embed a birth date and a gender digit (resident ID, residence permits). Opaque strings such as passports or travel permits are deliberately out of `IdCardUtils`, otherwise callers would mistake a format check for a validated identity. Authenticity must ultimately come from a third-party identity-verification service.
 
 ### 4.2 framework-spring-boot-starter
 
-| 包 | 组件 | 说明 |
+| Package | Component | Description |
 | --- | --- | --- |
-| `web` | `ApiResponse<T>` | `code / message / result` 统一响应 |
-| `web` | `ErrorCode`、`CommonErrorCode`、`BusinessException` | 业务错误码契约与异常；业务可自定义枚举实现 `ErrorCode` |
-| `web` | `GlobalExceptionHandler` | 统一处理业务异常、Bean Validation、类型/参数错误、404/405/415、未知异常；不向客户端泄漏堆栈 |
-| `web` | `PageQuery`、`PageResult<T>`、`PageUtils` | 1 起始页码；单页 1–200；支持排序字段白名单；与 Spring Data `Page/Pageable` 互转 |
-| `logging` | `@ApiLog`、`ApiLogAspect` | 显式标记需要访问日志的类/方法；记录目标、HTTP 方法、URI、耗时、脱敏参数、脱敏结果 |
-| `logging` | `LogSanitizer` | 按字段名脱敏密码、令牌、密钥、身份证、手机号、银行卡等；截断超长内容；文件/流只记录类型或长度 |
-| `logging` | `TraceIdFilter` | 生成/透传安全的 `X-Request-Id`，写入 MDC 与响应头，请求结束恢复 MDC |
-| `security` | `JwtService`、`JwtProperties`、`JwtTokenException` | 配置注入的 HS256 JWT 签发/校验；强制校验签发者、受众、算法、过期与必备声明 |
-| `redis` | `RedisUtils` | 精简后的 Redis 常用操作封装与 Jackson JSON 对象读写 |
-| `lock` | `@RequestLock`、`@RequestKeyParam`、`RequestLockAspect` | Redis SET NX 原子加锁 + Lua 比对锁值释放；参数/嵌套字段生成 key |
+| `web` | `ApiResponse<T>` | Unified `code / message / result` envelope |
+| `web` | `ErrorCode`, `CommonErrorCode`, `BusinessException` | Error-code contract and exception; business code can define its own enum implementing `ErrorCode` |
+| `web` | `GlobalExceptionHandler` | Handles business exceptions, Bean Validation, type/parameter errors, 404/405/415 and unknown exceptions; never leaks a stack trace to the client |
+| `web` | `PageQuery`, `PageResult<T>`, `PageUtils` | 1-based page numbers; 1–200 per page; whitelisted sort columns; converts to/from Spring Data `Page`/`Pageable` |
+| `logging` | `@ApiLog`, `ApiLogAspect` | Opt-in access logging on a class or method; records target, HTTP method, URI, elapsed time, masked arguments and result |
+| `logging` | `LogSanitizer` | Masks passwords, tokens, secrets, ID cards, phone numbers, bank cards by field name; truncates long payloads; files and streams are recorded as type or length only |
+| `logging` | `TraceIdFilter` | Generates or passes through a safe `X-Request-Id`, writes it to MDC and the response header, and restores MDC afterwards |
+| `security` | `JwtService`, `JwtProperties`, `JwtTokenException` | Config-injected HS256 JWT issuing and validation; enforces issuer, audience, algorithm, expiry and required claims |
+| `redis` | `RedisUtils` | Trimmed Redis operations plus Jackson-backed JSON object read/write |
+| `lock` | `@RequestLock`, `@RequestKeyParam`, `RequestLockAspect` | Redis `SET NX` locking with Lua compare-and-delete release; lock keys are derived from annotated parameters or nested fields |
 
-## 5. 核心用法
+## 5. Usage
 
-### 5.1 统一响应与业务异常
+### 5.1 Unified response and business exceptions
 
 ```java
 @GetMapping("/orders/{id}")
@@ -161,31 +165,31 @@ public ApiResponse<OrderView> get(@PathVariable Long id) {
 }
 ```
 
-默认错误码与 HTTP 状态：
+Built-in error codes and their HTTP status:
 
-| 错误码 | 含义 | HTTP |
+| Code | Meaning | HTTP |
 | --- | --- | --- |
-| `10000` | 成功 | 200 |
-| `10400` | 请求参数错误 | 400 |
-| `10401` | 未认证或凭证无效 | 401 |
-| `10403` | 无权访问 | 403 |
-| `10404` | 资源不存在 | 404 |
-| `10405` | 请求方法不支持 | 405 |
-| `10409` | 请求冲突 | 409 |
-| `10415` | 不支持的媒体类型 | 415 |
-| `10429` | 操作过于频繁 | 429 |
-| `10500` | 系统内部异常 | 500 |
+| `10000` | Success | 200 |
+| `10400` | Bad request parameters | 400 |
+| `10401` | Unauthenticated or invalid credential | 401 |
+| `10403` | Forbidden | 403 |
+| `10404` | Resource not found | 404 |
+| `10405` | Method not supported | 405 |
+| `10409` | Conflict | 409 |
+| `10415` | Unsupported media type | 415 |
+| `10429` | Too many requests, please retry later | 429 |
+| `10500` | Internal error, please contact the administrator | 500 |
 
-业务自定义错误码示例：
+Custom error codes:
 
 ```java
 public enum OrderErrorCode implements ErrorCode {
     ORDER_LOCKED("20001", "订单已锁定，不能修改", 409);
-    // 构造器、getCode/getMessage/getHttpStatus 略
+    // constructor, getCode/getMessage/getHttpStatus omitted
 }
 ```
 
-### 5.2 日志：显式标记 + 自动脱敏
+### 5.2 Logging: explicit annotation + automatic masking
 
 ```java
 @PostMapping("/orders")
@@ -195,25 +199,25 @@ public ApiResponse<OrderView> create(@Valid @RequestBody CreateOrderRequest requ
 }
 ```
 
-- `@ApiLog` 可加在方法或整个 Controller 类上；`@ApiLog(args = false, result = false)` 可减少敏感或超大内容的记录。
-- 默认脱敏字段包括密码类、`token` / `accessToken` / `refreshToken`、`authorization`、`secret`、`idCard`、`mobile` / `phone`、`bankCard`、`cvv` / `pin` 等，并支持 `extra-sensitive-keys` 追加。
-- `byte[]` 只记录为 `byte[n]`，`MultipartFile` 只记录文件名与大小，Servlet 请求/响应、`BindingResult` 和输入输出流不展开。
-- 日志模板不记录原始请求头、令牌、查询字符串或文件内容。`@ApiLog` 成功记 INFO，业务失败记 WARN，非预期异常记 ERROR 并带堆栈（仅服务端）。
-- 推荐直接复用 `examples/demo-app/src/main/resources/logback-spring.xml`：控制台 + INFO 滚动文件 + 独立 ERROR 文件，每行带 `[traceId=...]`。Starter 自身不放置 `logback-spring.xml`，避免强制覆盖业务项目的日志配置。
+- `@ApiLog` works on a method or on a whole controller; `@ApiLog(args = false, result = false)` reduces logging of sensitive or oversized content.
+- Masked by default: password variants, `token` / `accessToken` / `refreshToken`, `authorization`, `secret`, `secretKey` / `accessKey` / `apiKey`, `idCard`, `mobile` / `phone`, `bankCard`, `cvv` / `pin`, one-time codes (`smsCode`, `verifyCode`, `otp`, `captcha`), and more — extend with `extra-sensitive-keys`.
+- `byte[]` is logged as `byte[n]`; `MultipartFile` as file name and size only; servlet request/response, `BindingResult` and streams are never expanded.
+- The log template never records raw headers, tokens, query strings or file contents. `@ApiLog` logs INFO on success, WARN on business failure, and ERROR with a stack trace (server-side only) on unexpected errors.
+- Reuse `examples/demo-app/src/main/resources/logback-spring.xml` as a starting point: console + rolling INFO file + separate ERROR file, each line carrying `[traceId=...]`. The starter ships no `logback-spring.xml` so it never overrides your logging setup.
 
-### 5.3 JWT（默认关闭）
+### 5.3 JWT (disabled by default)
 
 ```java
 @Autowired
 private JwtService jwtService;
 
 String token = jwtService.createToken("alice", Collections.singletonMap("tenant", "org-1"));
-Claims claims = jwtService.parse(token);      // 失败抛 JwtTokenException(HTTP 401)
+Claims claims = jwtService.parse(token);      // throws JwtTokenException (HTTP 401) on failure
 String subject = jwtService.getSubject(token);
 boolean ok = jwtService.validateToken(token, "alice");
 ```
 
-启用方式（推荐环境变量，不写入仓库）：
+Enable it (environment variables recommended, never commit the secret):
 
 ```powershell
 $key = New-Object byte[] 32
@@ -233,11 +237,11 @@ framework:
     clock-skew: 30s
 ```
 
-- 密钥必须是 **Base64 编码的至少 32 字节随机值**；缺失、格式错误或过短时启动失败。
-- 固定使用 HS256 验签，并校验 `iss`、`aud`、`exp`、`sub`、`jti`、`iat`；附加声明不能覆盖这些保留字段。
-- 本服务是**无状态**的：不包含登录接口、刷新令牌、主动吊销与权限控制。需要退出即失效时，请在业务侧用 Redis 维护 `jti` 黑名单，并在统一过滤器/Spring Security 中接入。
+- The secret must be **Base64-encoded random bytes of at least 32 bytes**; startup fails if it is missing, malformed or too short.
+- Validation always uses HS256 and checks `iss`, `aud`, `exp`, `sub`, `jti` and `iat`; extra claims cannot override these reserved names.
+- The service is **stateless**: it ships no login endpoint, refresh token, revocation or authorisation. For "logout means invalid", maintain a `jti` blacklist in Redis on your side and enforce it in a filter or Spring Security.
 
-### 5.4 Redis 与防重提交
+### 5.4 Redis and duplicate-submit protection
 
 ```java
 @Autowired
@@ -251,37 +255,37 @@ OrderSnapshot snapshot = redisUtils.getObject("order:1:snapshot", OrderSnapshot.
 @PostMapping("/orders/{orderId}/submit")
 @RequestLock(prefix = "order-submit", expire = 10)
 public ApiResponse<Void> submit(@RequestKeyParam("orderId") Long orderId) {
-    // 同一 orderId 的并发提交只允许一个进入；重复请求返回 429 / 10429
+    // Only one concurrent submit per orderId gets in; duplicates get 429 / 10429
     return ApiResponse.success();
 }
 ```
 
-- 锁为 Redis `SET key value NX EX`；`finally` 中通过 Lua 脚本仅删除自己持有的锁值，避免误删他人锁。
-- 锁不自动续期：`expire` 应大于正常执行时间；方法执行超过 TTL 后可能被并发进入。
-- 使用 `RedisUtils` / `@RequestLock` 时应用需具备可用的 Redis 与 `spring.data.redis.*` 配置；仅引入 Starter 或启动示例不需要连接 Redis。
+- The lock is Redis `SET key value NX EX`; the `finally` block releases it through a Lua script that deletes only the value this invocation owns, so another caller's lock is never removed.
+- The lock is **not renewed and not reentrant**: `expire` must exceed the normal execution time, otherwise concurrent execution becomes possible once the TTL lapses; nesting the same lock self-blocks until the TTL expires.
+- `RedisUtils` / `@RequestLock` require a reachable Redis and `spring.data.redis.*` configuration. Merely depending on the starter, or running the example, does not connect to Redis.
 
-### 5.5 分页
+### 5.5 Pagination
 
 ```java
 @GetMapping("/orders")
 public ApiResponse<PageResult<OrderView>> list(@Valid PageQuery query) {
-    Pageable pageable = PageUtils.toPageable(query, allowedSortFields); // 白名单校验
+    Pageable pageable = PageUtils.toPageable(query, allowedSortFields); // whitelist check
     Page<Order> page = orderRepository.findAll(pageable);
     return ApiResponse.success(PageUtils.toPageResult(page));
 }
 ```
 
-- 页码从 **1** 开始，默认 `pageSize=10`，最大 200。
-- 排序字段必须传白名单；未传白名单时只接受字母/数字/下划线/点号组成的字段名。
+- Page numbers start at **1**; the default `pageSize` is 10 and the maximum is 200.
+- Always pass a sort-column whitelist. Without one, the column must start with a letter and may then contain letters, digits, underscores and dots.
 
-## 6. 配置项
+## 6. Configuration
 
 ```yaml
 framework:
   web:
     cors:
-      enabled: false                         # 默认关闭
-      allowed-origin-patterns: []            # 启用时必填，例如 https://admin.example.com
+      enabled: false                         # off by default
+      allowed-origin-patterns: []            # required when enabled, e.g. https://admin.example.com
       allowed-methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
       allowed-headers: ["*"]
       allow-credentials: false
@@ -298,35 +302,34 @@ framework:
       max-payload-length: 2048
       extra-sensitive-keys: []
   jwt:
-    enabled: false                           # 默认关闭
-    # secret: ${FRAMEWORK_JWT_SECRET}       # 启用时必填：Base64、解码后至少 32 字节
+    enabled: false                           # off by default
+    # secret: ${FRAMEWORK_JWT_SECRET}       # required when enabled: Base64, >= 32 bytes after decoding
     issuer: project-framework
     audience: web
     expiration: 12h
-    clock-skew: 30s                          # 0–300 秒
+    clock-skew: 30s                          # 0-300 seconds
 ```
 
-补充说明：
+Notes:
 
-- CORS 默认不注册；启用时必须提供明确的 `allowed-origin-patterns`。当 `allow-credentials=true` 时，禁止使用 `*`，否则启动报错。
-- `framework.logging.api.enabled=false` 时不注册访问日志切面；`framework.logging.trace-id.enabled=false` 时不注册追踪过滤器。
-- 参数、结果长度超过 `max-payload-length` 时截断并追加截断标记。
-- 自定义 `Code`/`Message` 契约或响应字段时，可提供自己的 `GlobalExceptionHandler` 并禁用框架 Bean；框架所有 Bean 都带 `@ConditionalOnMissingBean`。
-- 更多扩展点、请求链路和限制见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+- CORS is not registered by default; when enabled you must set `allowed-origin-patterns`, and `*` is rejected when `allow-credentials=true` (startup fails).
+- `framework.logging.api.enabled=false` skips registering the access-log aspect; `framework.logging.trace-id.enabled=false` skips the tracing filter.
+- Arguments and results longer than `max-payload-length` are truncated with a marker appended.
+- To replace the unified response or exception handling, declare your own bean: every framework bean carries `@ConditionalOnMissingBean` and yields. The single exception is `traceIdFilter` — set `framework.logging.trace-id.enabled=false` and register your own filter to keep control of ordering.
+- See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for extension points, the request pipeline and limits.
 
-上线前必读安全事项见 [docs/SECURITY.md](docs/SECURITY.md)。
+**Read [docs/SECURITY.md](docs/SECURITY.md) before going live.**
 
-## 7. 测试
+## 7. Tests
 
 ```powershell
 mvn test
 ```
 
-- `framework-core`：37 个测试（数值精度、严格日期、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量、AES-GCM 篡改检测等）。
-- `framework-spring-boot-starter`：41 个测试（分页、统一异常、脱敏键覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
-- `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
-- 另用脚手架脚本生成 `order-service` 示例项目并执行其 7 个测试，均已通过。
+- `framework-core`: 37 tests (numeric precision, strict dates, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors, AES-GCM tamper detection).
+- `framework-spring-boot-starter`: 41 tests (pagination, unified exceptions, masking coverage, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
+- `examples/demo-app`: 7 integration tests (real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, JWT-enabled scenario).
 
-## 8. 许可证
+## 8. License
 
-[MIT](LICENSE)。版权所有 (c) 2026 HPNY。
+[MIT](LICENSE). Copyright (c) 2026 HPNY.

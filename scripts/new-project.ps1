@@ -11,7 +11,7 @@ param(
 
     [string]$GroupId = "com.hpny",
 
-    [string]$FrameworkVersion = "1.0.0"
+    [string]$FrameworkVersion = "2.0.0"
 )
 
 $ErrorActionPreference = "Stop"
