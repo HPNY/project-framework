@@ -125,6 +125,7 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - Redis 封装是常用子集，不含原 1400 行工具中的全部命令；高级命令通过 `RedisUtils.getTemplate()` 使用。
 - `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。
 - JWT 不包含刷新/吊销，Redis 不包含连接重试/熔断；示例不包含数据库访问层。
+- 证件工具只覆盖“结构化证件”：`IdCardUtils` 支持居民身份证（15/18 位）与港澳台居民居住证（18 位，地址码 81/82/83）——它们共用 GB 11643 结构与 MOD 11-2 校验位。护照、通行证等没有校验位、也没有内嵌生日与性别的证件不在 `IdCardUtils` 范围内；`PassportUtils` 仅做护照号的格式与字符集校验，**不能**核验真伪。证件真实性必须由第三方实名核验接口保证。
 - 旧 `ExcelUtils`、`LyraTokenUtil`、Access 导出、HIS 集成模型、Swagger 配置与本轮明确不纳入的业务工具未迁入，原因见 [SOURCE_MAP.md](SOURCE_MAP.md)。
 
 ## 9. 测试策略

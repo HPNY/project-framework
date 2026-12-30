@@ -30,6 +30,8 @@
 | `logback-spring.xml`（4 个项目） | `examples/demo-app/src/main/resources/logback-spring.xml` | 保留控制台 + 滚动文件；增加 traceId、压缩历史与独立 ERROR 文件；移除未被使用的 logstash 注释配置；作为推荐模板而非强制 Starter 资源 |
 | `RequestLock`、`RequestKeyParam`、`RedisRequestLockAspect`、`RequestKeyGenerator`（Hemodialysis） | `framework-spring-boot-starter/.../lock` | 去掉业务包硬编码；改用框架异常与 429；保留 SET NX + Lua 释放；键生成增加循环引用/JDK 类型防护；默认 TTL 5 秒 |
 
+> 另有两个类**不是**从源项目抽取的，因此不在上表：`MaskingUtils` 是把 `IdCardUtils` 内部重复的“保留首尾、隐藏中间”动作抽成通用基元，供各类证件工具复用；`PassportUtils` 是按 P2 预留的护照号格式校验（四个源项目均无此需求，确认不需要可整类删除）。
+
 ## 3. 有意不纳入的代码及原因
 
 | 源资产 | 不纳入原因 / 后续建议 |

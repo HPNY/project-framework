@@ -14,7 +14,9 @@ project-framework
 │   └── .../core/util
 │       ├── BigDecimalUtils            # 精确小数运算、百分比
 │       ├── DateTimeUtils              # Java 8 时间解析/格式化/周期边界
-│       ├── IdCardUtils                # 身份证校验、解析、转换、脱敏
+│       ├── IdCardUtils                # 身份证 + 港澳台居民居住证：校验、解析、转换、脱敏
+│       ├── PassportUtils              # 护照号格式校验与脱敏（P2 预留，非核验）
+│       ├── MaskingUtils               # 通用"保留首尾、隐藏中间"脱敏基元
 │       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3、常量时间比较
 │       └── AesGcmUtils                # AES-GCM 认证加密（随机 IV）
 ├── framework-spring-boot-starter      # 自动装配的 Spring Boot Starter
@@ -126,9 +128,13 @@ mvn spring-boot:run
 | --- | --- | --- |
 | `BigDecimalUtils` | `add/sub/mul/div/round` 的 `double` 与 `BigDecimal` 重载、百分比、解析 | 去除透析充分性等业务公式；统一 `BigDecimal.valueOf`；除零与负数精度显式报错 |
 | `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析（`2024-02-30` 不再被自动纠正）；不静默吞异常；去除透析龄等业务方法 |
-| `IdCardUtils` | 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；统一 trim/大写；移除不安全随机生成与带 `main` 的演示代码 |
+| `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；统一 trim/大写；补 `83` 台湾居民居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常；移除不安全随机生成与带 `main` 的演示代码 |
+| `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 新增，无源项目：从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
+| `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | 新增，无源项目（P2 预留）：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
 | `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较 | 固定 UTF-8；移除 MD5；SM3 仅作为摘要原语，不当作带密钥签名 |
 | `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 替换固定 IV 的 AES-CBC；每次随机 12 字节 IV，带认证标签，密钥完全由调用方管理 |
+
+证件工具的范围边界：**只覆盖"结构化证件"**——即带校验位、且内嵌出生日期与性别位的证件（居民身份证、港澳台居民居住证）。护照、通行证等不透明字符串不在 `IdCardUtils` 范围内，否则调用方会误以为拿到了一个"已校验"的结果。真实性最终必须由第三方实名核验接口保证。
 
 ### 4.2 framework-spring-boot-starter
 
@@ -335,7 +341,7 @@ framework:
 mvn test
 ```
 
-- `framework-core`：22 个测试（数值精度、严格日期、身份证校验与脱敏边界、标准摘要向量、AES-GCM 篡改检测等）。
+- `framework-core`：37 个测试（数值精度、严格日期、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量、AES-GCM 篡改检测等）。
 - `framework-spring-boot-starter`：40 个测试（分页、统一异常、脱敏键覆盖、TraceId、JWT、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 另用脚手架脚本生成 `order-service` 示例项目并执行其 7 个测试，均已通过。
