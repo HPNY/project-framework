@@ -1,5 +1,7 @@
 # project-framework
 
+一个用于业务服务的 Java 通用框架：纯 Java 工具集 + Spring Boot 自动装配（统一响应与异常、脱敏访问日志、JWT、Redis 工具与分布式锁）。
+
 ## 1. 目录结构
 
 ```text

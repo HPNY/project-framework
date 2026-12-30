@@ -18,7 +18,7 @@ class AesGcmUtilsTest {
     @Test
     void encryptThenDecryptRoundTripWithRandomIv() {
         byte[] key = AesGcmUtils.generateKey();
-        byte[] plaintext = "患者数据-机密-123".getBytes(StandardCharsets.UTF_8);
+        byte[] plaintext = "敏感数据-机密-123".getBytes(StandardCharsets.UTF_8);
 
         byte[] first = AesGcmUtils.encrypt(plaintext, key);
         byte[] second = AesGcmUtils.encrypt(plaintext, key);
@@ -32,9 +32,9 @@ class AesGcmUtilsTest {
     @Test
     void base64HelpersSupportUnicode() {
         byte[] key = AesGcmUtils.generateKey();
-        String ciphertext = AesGcmUtils.encryptToBase64("患者数据-机密", key);
-        assertEquals("患者数据-机密", AesGcmUtils.decryptFromBase64(ciphertext, key));
-        assertNotEquals(ciphertext, AesGcmUtils.encryptToBase64("患者数据-机密", key));
+        String ciphertext = AesGcmUtils.encryptToBase64("敏感数据-机密", key);
+        assertEquals("敏感数据-机密", AesGcmUtils.decryptFromBase64(ciphertext, key));
+        assertNotEquals(ciphertext, AesGcmUtils.encryptToBase64("敏感数据-机密", key));
         assertThrows(SecurityException.class,
                 () -> AesGcmUtils.decryptFromBase64("not-base64!", key));
     }
