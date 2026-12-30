@@ -10,9 +10,9 @@ import java.util.concurrent.TimeUnit;
 /**
  * 基于 Redis 的方法级防重提交/互斥锁。
  *
- * <p>来源：Hemodialysis 中的同名注解。需要至少一个 {@link RequestKeyParam}
- * 用于生成锁维度，例如提交人、业务主键。锁过期时间应覆盖正常执行耗时；
- * 本实现不自动续期，方法执行超过 TTL 后可能被并发进入。</p>
+ * <p>需要至少一个 {@link RequestKeyParam} 用于生成锁维度，例如提交人、业务主键。
+ * 锁<b>不自动续期也不可重入</b>：{@code expire} 必须覆盖正常执行耗时，否则方法执行超过
+ * TTL 后可能被并发进入；嵌套调用同一把锁会自锁直到 TTL 过期。</p>
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)

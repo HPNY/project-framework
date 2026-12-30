@@ -20,18 +20,19 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.validation.ConstraintViolation;
-import javax.validation.ConstraintViolationException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /**
  * 全局异常处理：把业务异常、参数校验异常和未知异常统一转换为 {@link ApiResponse}。
  *
- * <p>与旧版 {@code CustomizeExceptionHandler} 的区别：不再调用 {@code printStackTrace()}，
- * 不再把所有异常都当作 HTTP 200；未知异常只向客户端返回通用信息，堆栈仅写入服务端日志。</p>
+ * <p>不调用 {@code printStackTrace()}，也不把所有异常都当成 HTTP 200：按异常类型返回
+ * 真实状态码。未知异常只向客户端返回通用信息，堆栈仅写入服务端日志。</p>
  */
 @RestControllerAdvice
 @Order(Ordered.LOWEST_PRECEDENCE)
@@ -125,6 +126,18 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleNotFound(NoHandlerFoundException ex, HttpServletRequest request) {
         CommonErrorCode code = CommonErrorCode.NOT_FOUND;
         log.debug("接口不存在 method={} path={}", method(request), path(request));
+        return ResponseEntity.status(code.getHttpStatus()).body(ApiResponse.<Void>failure(code));
+    }
+
+    /**
+     * Spring Boot 3.2+ 在静态资源映射开启而资源不存在时抛此异常。
+     * 不显式处理的话会被 {@code Exception} 兜底成 500，把"资源不存在"报成"服务崩溃"。
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoResourceFound(NoResourceFoundException ex,
+                                                                  HttpServletRequest request) {
+        CommonErrorCode code = CommonErrorCode.NOT_FOUND;
+        log.debug("资源不存在 method={} path={} message={}", method(request), path(request), ex.getMessage());
         return ResponseEntity.status(code.getHttpStatus()).body(ApiResponse.<Void>failure(code));
     }
 

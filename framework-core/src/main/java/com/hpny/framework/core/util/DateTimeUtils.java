@@ -14,9 +14,9 @@ import java.util.Objects;
 /**
  * 基于 Java 8 时间 API 的日期时间工具。
  *
- * <p>来源：四个工作区中的 {@code DateTimeUtils}。移除了透析龄等业务专用方法，
- * 修正了原实现中通过 {@link LocalTime} 读取年月日、失败静默返回 null 等不可靠行为。
- * 解析失败时抛出 {@link java.time.format.DateTimeParseException}，由调用方决定如何兜底。</p>
+ * <p>解析采用 {@link ResolverStyle#STRICT}：非法日期（如 {@code 2024-02-30}）会抛
+ * {@link java.time.format.DateTimeParseException}，而不是被静默纠正；空白输入统一返回
+ * {@code null}。如何兜底由调用方决定。</p>
  */
 public final class DateTimeUtils {
 

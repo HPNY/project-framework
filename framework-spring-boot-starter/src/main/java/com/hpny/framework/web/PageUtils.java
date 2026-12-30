@@ -13,8 +13,8 @@ import java.util.Set;
 /**
  * Spring Data 分页模型与框架 {@link PageQuery} / {@link PageResult} 的互转工具。
  *
- * <p>来源：peritoneal、Hemodialysis 中的 {@code PageUtils}，修复了旧模型“注释从 0 开始、
- * 代码实际从 1 开始”的矛盾。传入的排序字段必须在允许列表中，否则返回 400 业务异常。</p>
+ * <p>页码统一从 1 开始，避免“注释从 0 开始、代码实际从 1 开始”这类矛盾。
+ * 传入的排序字段必须在允许列表中，否则抛 400 业务异常。</p>
  */
 public final class PageUtils {
 

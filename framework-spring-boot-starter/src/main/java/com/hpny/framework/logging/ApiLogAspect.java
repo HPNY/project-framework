@@ -13,16 +13,16 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
 import java.util.concurrent.TimeUnit;
 
 /**
  * {@link ApiLog} 访问日志切面。
  *
- * <p>相比旧版日志切面：从“拦截固定包下全部接口并记录令牌”改为显式注解 + 参数脱敏；
- * 通过 {@code try/finally} 风格的环绕通知保证异常路径也不泄漏 ThreadLocal；
- * 不把文件、流、字节数组内容或完整令牌写入日志。</p>
+ * <p>只对显式标注 {@link ApiLog} 的方法或类生效，并按字段名脱敏；不把文件、流、
+ * 字节数组内容或完整令牌写入日志。业务异常记 WARN 且不带堆栈，非预期异常记 ERROR
+ * 并带堆栈后原样抛出。</p>
  */
 @Aspect
 public class ApiLogAspect {

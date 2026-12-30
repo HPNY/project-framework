@@ -2,10 +2,10 @@
 
 ## 1. 设计目标
 
-四个源项目均为 Spring Boot 2.7 / Java 8 单体，工具类在项目间大量复制，且同时混有通用能力与医疗业务规则。本框架的目标是：
+本框架面向 Java 17 / Spring Boot 3 的单体业务服务，目标是：
 
-1. 将可跨项目复用的数值、日期、身份证、摘要、加密、日志、异常、分页、Redis、防重提交能力收敛为可版本化依赖。
-2. 保持 Java 8 / Spring Boot 2.7.16，降低接入旧项目的阻力。
+1. 把数值、日期、证件、摘要、加密、日志、异常、分页、Redis、防重提交等通用能力收敛为可版本化依赖，避免在多个项目之间复制。
+2. 基础依赖面尽量小：`framework-core` 完全无 Spring 依赖，可单独用于定时任务、批处理等非 Web 场景。
 3. 默认安全：无硬编码密钥、默认不开启 CORS、日志默认脱敏、异常不泄漏堆栈。
 4. 显式接入：访问日志通过 `@ApiLog` 标记；JWT 默认关闭；Redis 能力仅在需要时调用。
 
@@ -21,14 +21,14 @@ framework-spring-boot-starter
 examples/demo-app（或脚本生成的新业务服务）
 ```
 
-- `framework-core` 没有 Spring 依赖，可单独作为工具库用于定时任务、批处理或其他非 Web 服务。仅 BouncyCastle 用于 SM3。
+- `framework-core` 没有 Spring 依赖，可单独作为工具库用于定时任务、批处理或其他非 Web 服务。仅 BouncyCastle（`bcprov-jdk18on`）用于 SM3，且标记为 `optional`，不会强制传递给下游。
 - `framework-spring-boot-starter` 引入 Web、Validation、AOP、Redis、JJWT，并将通用组件注册为 Bean。
 - `examples/demo-app` 只依赖 Starter，不扫描框架包；它同时是新项目模板。
-- 根 POM 统一管理版本；第三方版本：Spring Boot 2.7.16、JJWT 0.12.5、BouncyCastle 1.70。
+- 根 POM 统一管理版本；第三方版本：Spring Boot 3.5.16、JJWT 0.12.5、BouncyCastle 1.78.1。
 
 ## 3. 自动装配
 
-入口为 `FrameworkAutoConfiguration`，通过 Spring Boot 2.7 的 `META-INF/spring.factories` 注册；Bean 方法通过条件注解决定是否装配：
+入口为 `FrameworkAutoConfiguration`，用 `@AutoConfiguration` 标注，通过 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册；Bean 方法通过条件注解决定是否装配：
 
 | Bean | 条件 |
 | --- | --- |
@@ -120,13 +120,13 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 
 ## 8. 已知边界
 
-- 只支持 Spring Boot 2.x / `javax.*`；升级 Boot 3 需迁移到 `jakarta.*`、`AutoConfiguration.imports` 与 Java 17。
+- 要求 Java 17+ 与 Spring Boot 3.2+（`jakarta.*` 命名空间）。**不支持 Spring Boot 2.x**；仍在 2.x 的项目请使用 1.0.x 版本线。
 - 分页集成依赖 Spring Data `Page/Pageable`，未引入 JPA 或 MyBatis；使用 MyBatis 时可用 `PageUtils.of(list, total, query)` 组装结果。
-- Redis 封装是常用子集，不含原 1400 行工具中的全部命令；高级命令通过 `RedisUtils.getTemplate()` 使用。
+- Redis 封装只覆盖常用子集；高级命令通过 `RedisUtils.getTemplate()` 使用原生模板。
 - `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。
 - JWT 不包含刷新/吊销，Redis 不包含连接重试/熔断；示例不包含数据库访问层。
 - 证件工具只覆盖“结构化证件”：`IdCardUtils` 支持居民身份证（15/18 位）与港澳台居民居住证（18 位，地址码 81/82/83）——它们共用 GB 11643 结构与 MOD 11-2 校验位。护照、通行证等没有校验位、也没有内嵌生日与性别的证件不在 `IdCardUtils` 范围内；`PassportUtils` 仅做护照号的格式与字符集校验，**不能**核验真伪。证件真实性必须由第三方实名核验接口保证。
-- 旧 `ExcelUtils`、`LyraTokenUtil`、Access 导出、HIS 集成模型、Swagger 配置与本轮明确不纳入的业务工具未迁入，原因见 [SOURCE_MAP.md](SOURCE_MAP.md)。
+- 升到 Spring Boot 4 需要额外处理 Jackson 3（包名 `com.fasterxml.jackson.*` → `tools.jackson.*`，且异常改为 unchecked）：受影响的只有 `LogSanitizer` 与 `RedisUtils` 两个文件；其余代码只用 `jakarta.*`，而 3 与 4 共用同一命名空间。
 
 ## 9. 测试策略
 

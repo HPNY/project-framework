@@ -21,10 +21,9 @@ import java.util.Set;
  * 根据 {@link RequestKeyParam} 构造 {@link RequestLock} 的 Redis key。
  *
  * <p>优先使用直接标注在方法参数上的注解；若没有，则递归扫描参数对象/集合/Map/数组
- * 中标注了 {@link RequestKeyParam} 的字段。修复了旧实现可能进入 JDK 类型、
- * 循环引用导致栈溢出的问题：对象、集合、Map 与数组都登记到 visited，
- * 且容器嵌套同样计入 {@link #MAX_DEPTH}，因此自引用容器与深层嵌套容器
- * 只会提前截断，不会无限递归。</p>
+ * 中标注了 {@link RequestKeyParam} 的字段。对象、集合、Map 与数组都登记到 visited，
+ * 且容器嵌套同样计入 {@link #MAX_DEPTH}，因此自引用容器与深层嵌套容器只会提前截断，
+ * 不会无限递归；JDK / Jakarta / Spring 类型不会被反射展开。</p>
  */
 public final class RequestLockKeyGenerator {
 
@@ -137,6 +136,7 @@ public final class RequestLockKeyGenerator {
         return type == Boolean.class || Number.class.isAssignableFrom(type)
                 || type == Character.class || CharSequence.class.isAssignableFrom(type)
                 || name.startsWith("java.") || name.startsWith("javax.")
+                || name.startsWith("jakarta.")
                 || name.startsWith("org.springframework.");
     }
 

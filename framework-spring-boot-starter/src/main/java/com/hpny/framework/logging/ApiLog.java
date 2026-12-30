@@ -10,7 +10,7 @@ import java.lang.annotation.Target;
  * 标记需要记录接口访问日志的类或方法。
  *
  * <p>日志只记录脱敏后的参数与返回值，不记录请求头、令牌、文件内容或流对象。
- * 这取代了旧版按固定业务包名拦截所有 API 的日志切面。</p>
+ * 切面只匹配带本注解的方法或类，<b>不会</b>按包名拦截全部接口。</p>
  */
 @Target({ElementType.METHOD, ElementType.TYPE})
 @Retention(RetentionPolicy.RUNTIME)

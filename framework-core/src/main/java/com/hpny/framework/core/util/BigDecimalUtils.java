@@ -10,8 +10,7 @@ import java.math.RoundingMode;
  * {@code new BigDecimal(double)} 带来的二进制浮点误差。推荐新代码优先使用
  * {@link BigDecimal} 重载。</p>
  *
- * <p>来源：四个工作区中的 {@code BigDecimalUtils}，仅保留通用数值运算，
- * 移除 URR、spKt/V、透析充分性等医疗业务公式。</p>
+ * <p>只提供与业务无关的通用数值运算；领域公式（比率、指标计算等）应放在业务模块。</p>
  */
 public final class BigDecimalUtils {
 

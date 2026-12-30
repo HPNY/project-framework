@@ -113,7 +113,7 @@ Write-Utf8File -Path (Join-Path $target "pom.xml") -Content $pomContent
 $readme = @'
 # {{ARTIFACT_ID}}
 
-基于 `project-framework` 生成的 Spring Boot 2.7 / Java 8 项目骨架。
+基于 `project-framework` 生成的 Spring Boot 3 / Java 17 项目骨架。
 
 ## 启动
 

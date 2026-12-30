@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>2.7.16</version>
+        <version>3.5.16</version>
         <relativePath/>
     </parent>
 
@@ -17,7 +17,7 @@
     <packaging>pom</packaging>
 
     <name>project-framework</name>
-    <description>从既有项目沉淀的通用 Java / Spring Boot 2 项目框架</description>
+    <description>Java 通用工具集与 Spring Boot 3 自动装配：统一响应与异常、脱敏访问日志、JWT、Redis 工具与分布式锁</description>
 
     <url>https://github.com/HPNY/project-framework</url>
 
@@ -42,10 +42,10 @@
     </modules>
 
     <properties>
-        <java.version>1.8</java.version>
+        <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <bouncycastle.version>1.70</bouncycastle.version>
+        <bouncycastle.version>1.78.1</bouncycastle.version>
         <jjwt.version>0.12.5</jjwt.version>
     </properties>
 

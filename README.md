@@ -7,7 +7,7 @@ project-framework
 ├── framework-core                     # 纯 Java 工具，不依赖 Spring
 │   └── .../core/util
 │       ├── BigDecimalUtils            # 精确小数运算、百分比
-│       ├── DateTimeUtils              # Java 8 时间解析/格式化/周期边界
+│       ├── DateTimeUtils              # 日期时间解析/格式化/周期边界
 │       ├── IdCardUtils                # 身份证 + 港澳台居民居住证：校验、解析、转换、脱敏
 │       ├── PassportUtils              # 护照号格式校验与脱敏（P2 预留，非核验）
 │       ├── MaskingUtils               # 通用"保留首尾、隐藏中间"脱敏基元
@@ -25,14 +25,13 @@ project-framework
 ├── scripts/new-project.ps1            # 生成独立新项目
 ├── docs
 │   ├── ARCHITECTURE.md                # 架构、请求流程、扩展点与限制
-│   ├── SOURCE_MAP.md                  # 四个工作区的来源与取舍清单
-│   └── SECURITY.md                    # 安全修复、迁移注意事项
+│   └── SECURITY.md                    # 安全措施、默认值与业务侧责任
 └── pom.xml
 ```
 
 ## 2. 快速开始
 
-环境要求：JDK 8、Maven 3.6+（已在 Maven 3.9.4 验证）。示例默认不要求本机启动 Redis；只有实际调用 Redis 能力时才需要可用实例。
+环境要求：**JDK 17+**、Maven 3.6.3+。项目由 GitHub Actions 在 JDK 17/21 矩阵上持续构建验证。示例默认不要求本机启动 Redis；只有实际调用 Redis 能力时才需要可用实例。
 
 ```powershell
 cd project-framework
@@ -118,15 +117,15 @@ mvn spring-boot:run
 
 ### 4.1 framework-core（纯 Java）
 
-| 工具类 | 主要能力 | 相对源实现的关键调整 |
+| 工具类 | 主要能力 | 要点与约定 |
 | --- | --- | --- |
-| `BigDecimalUtils` | `add/sub/mul/div/round` 的 `double` 与 `BigDecimal` 重载、百分比、解析 | 去除透析充分性等业务公式；统一 `BigDecimal.valueOf`；除零与负数精度显式报错 |
-| `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析（`2024-02-30` 不再被自动纠正）；不静默吞异常；去除透析龄等业务方法 |
-| `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；统一 trim/大写；补 `83` 台湾居民居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常；移除不安全随机生成与带 `main` 的演示代码 |
-| `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 新增，无源项目：从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
-| `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | 新增，无源项目（P2 预留）：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
-| `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较 | 固定 UTF-8；移除 MD5；SM3 仅作为摘要原语，不当作带密钥签名 |
-| `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 替换固定 IV 的 AES-CBC；每次随机 12 字节 IV，带认证标签，密钥完全由调用方管理 |
+| `BigDecimalUtils` | `add/sub/mul/div/round` 的 `double` 与 `BigDecimal` 重载、百分比、解析 | 统一用 `BigDecimal.valueOf` 转换 double，避免二进制浮点误差；除零与负数精度显式报错；只提供通用数值运算 |
+| `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析，非法日期（如 `2024-02-30`）抛 `DateTimeParseException` 而不是静默纠正；空白输入返回 `null` |
+| `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；统一 trim/大写；支持 81/82/83 港澳台居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常 |
+| `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
+| `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | P2 预留：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
+| `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较 | 固定 UTF-8；不提供 MD5；SM3 仅作为摘要原语，不当作带密钥签名 |
+| `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 每次加密使用随机 12 字节 IV 并带 128 位认证标签；密钥完全由调用方管理，框架不提供任何默认密钥 |
 
 证件工具的范围边界：**只覆盖"结构化证件"**——即带校验位、且内嵌出生日期与性别位的证件（居民身份证、港澳台居民居住证）。护照、通行证等不透明字符串不在 `IdCardUtils` 范围内，否则调用方会误以为拿到了一个"已校验"的结果。真实性最终必须由第三方实名核验接口保证。
 
@@ -257,7 +256,7 @@ public ApiResponse<Void> submit(@RequestKeyParam("orderId") Long orderId) {
 
 - 锁为 Redis `SET key value NX EX`；`finally` 中通过 Lua 脚本仅删除自己持有的锁值，避免误删他人锁。
 - 锁不自动续期：`expire` 应大于正常执行时间；方法执行超过 TTL 后可能被并发进入。
-- 使用 `RedisUtils` / `@RequestLock` 时应用需具备可用的 Redis 与 `spring.redis.*` 配置；仅引入 Starter 或启动示例不需要连接 Redis。
+- 使用 `RedisUtils` / `@RequestLock` 时应用需具备可用的 Redis 与 `spring.data.redis.*` 配置；仅引入 Starter 或启动示例不需要连接 Redis。
 
 ### 5.5 分页
 
@@ -313,23 +312,9 @@ framework:
 - 自定义 `Code`/`Message` 契约或响应字段时，可提供自己的 `GlobalExceptionHandler` 并禁用框架 Bean；框架所有 Bean 都带 `@ConditionalOnMissingBean`。
 - 更多扩展点、请求链路和限制见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-## 7. 与旧项目的差异与迁移
+上线前必读安全事项见 [docs/SECURITY.md](docs/SECURITY.md)。
 
-框架不是旧工具类的机械拷贝，类名与行为有有意调整：
-
-| 旧实现 | 新实现 | 注意事项 |
-| --- | --- | --- |
-| 四个项目 `BigDecimalUtils` 混入透析公式 | `BigDecimalUtils` 只保留数值运算 | 医疗公式放回业务模块 |
-| `DateTimeUtils` 失败返回 `null`、SMART 日期解析 | 严格解析、抛 `DateTimeParseException` | 边界调用需捕获或先校验 |
-| `ResponseWrapper` + 返回 HTTP 200 的全局异常 | `ApiResponse` + 按错误类型返回 4xx/5xx | 若前端依赖“业务错误仍为 200”，需要适配 |
-| `PageInfo` 注释从 0 开始、代码从 1 开始 | `PageQuery` 明确从 1 开始 | 迁移分页参数时不要重复增减 1 |
-| `LogInfoRecordAspect` 扫描固定业务包并记录令牌 | `@ApiLog` 显式标记 + 脱敏 | 为需要记录的接口补注解 |
-| 硬编码 JWT/AES 密钥 | 全部配置注入，默认无密钥 | 旧密钥已暴露，必须轮换，不能沿用 |
-| Springfox Swagger 绑定具体业务包 | 未纳入框架 | 需要时按项目单独引入 Springdoc/OpenAPI |
-
-完整来源清单、未纳入项及原因见 [docs/SOURCE_MAP.md](docs/SOURCE_MAP.md)；上线前必读安全事项见 [docs/SECURITY.md](docs/SECURITY.md)。
-
-## 8. 测试
+## 7. 测试
 
 ```powershell
 mvn test
@@ -340,6 +325,6 @@ mvn test
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 另用脚手架脚本生成 `order-service` 示例项目并执行其 7 个测试，均已通过。
 
-## 9. 许可证
+## 8. 许可证
 
 [MIT](LICENSE)。版权所有 (c) 2026 HPNY。

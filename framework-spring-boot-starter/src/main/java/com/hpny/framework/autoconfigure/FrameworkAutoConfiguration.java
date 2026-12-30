@@ -13,7 +13,7 @@ import com.hpny.framework.web.CorsConfig;
 import com.hpny.framework.web.FrameworkWebProperties;
 import com.hpny.framework.web.GlobalExceptionHandler;
 import org.aspectj.lang.annotation.Aspect;
-import org.springframework.boot.autoconfigure.AutoConfigureAfter;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -24,22 +24,21 @@ import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
- * 框架自动装配入口，通过 {@code META-INF/spring.factories} 注册。
+ * 框架自动装配入口，通过
+ * {@code META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports} 注册。
  *
  * <p>所有能力均可按配置关闭或由业务项目覆盖同类型 Bean；不会要求业务项目扫描框架包。</p>
  */
-@Configuration(proxyBeanMethods = false)
+@AutoConfiguration(after = {RedisAutoConfiguration.class, JacksonAutoConfiguration.class})
 @EnableConfigurationProperties({
         FrameworkWebProperties.class,
         FrameworkLogProperties.class,
         JwtProperties.class
 })
-@AutoConfigureAfter({RedisAutoConfiguration.class, JacksonAutoConfiguration.class})
 public class FrameworkAutoConfiguration {
 
     @Bean

@@ -60,7 +60,7 @@ class IdCardUtilsTest {
     @Test
     void maskRejectsAnythingThatIsNotAValidIdCard() {
         // mask 只服务于身份证号：非 15/18 位、位数正确但校验不通过的输入一律抛异常，
-        // 不再返回"看起来脱敏过"的原文。长度恰好 10 位时旧实现会原样返回，必须显式回归。
+        // 不返回“看起来脱敏过”的原文。长度恰好 10 位时曾会原样返回，必须显式回归。
         assertThrows(IllegalArgumentException.class, () -> IdCardUtils.mask(null));
         assertThrows(IllegalArgumentException.class, () -> IdCardUtils.mask(""));
         assertThrows(IllegalArgumentException.class, () -> IdCardUtils.mask("12345"));

@@ -13,9 +13,12 @@ import java.util.Objects;
 /**
  * 摘要与消息认证码工具。
  *
- * <p>来源：四个工作区中的 {@code EncryptionUtils}（SM3）、{@code MD5Utils}。
- * 新框架保留 SM3，并提供 SHA-256 / SHA-512 / HMAC-SHA256；有意不再提供 MD5，
- * MD5 已不适合用于密码存储或完整性校验。</p>
+ * <p>提供 SHA-256 / SHA-512 / HMAC-SHA256 与国密 SM3。有意<b>不提供 MD5</b>：
+ * 它已不适合用于完整性校验，更不能用于口令存储。</p>
+ *
+ * <p><b>禁止用于口令存储</b>：本类的摘要都是无盐、单轮、高速摘要，无法抵抗离线暴力破解。
+ * 口令哈希必须使用加盐慢哈希（Argon2id / scrypt / PBKDF2 / BCrypt）。本类只适用于
+ * 完整性校验、内容去重、HMAC 签名与摘要指纹。</p>
  */
 public final class HashUtils {
 

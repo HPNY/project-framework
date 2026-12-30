@@ -30,7 +30,7 @@ class MaskingUtilsTest {
     @Test
     void masksEverythingWhenHeadAndTailWouldCoverTheWholeValue() {
         // 这是 IdCardUtils.mask 曾经的缺陷根因：10 位输入时首尾恰好覆盖全部字符，
-        // 旧实现返回原文。基元层必须保证绝不返回与入参相同的文本。
+        // 首尾恰好覆盖全部字符时曾返回原文。基元层必须保证绝不返回与入参相同的文本。
         assertEquals("**********", MaskingUtils.maskHeadTail("1234567890", 6, 4));
         assertEquals("**********", MaskingUtils.maskHeadTail("abcdefghij", 6, 4));
         assertEquals("*****", MaskingUtils.maskHeadTail("12345", 6, 4));

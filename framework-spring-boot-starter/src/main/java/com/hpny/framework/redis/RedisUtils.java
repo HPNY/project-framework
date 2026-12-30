@@ -15,12 +15,11 @@ import java.util.concurrent.TimeUnit;
 /**
  * 基于 {@link StringRedisTemplate} 的精简 Redis 工具。
  *
- * <p>来源：四个工作区中高度重复的 1400 余行 {@code RedisUtils}。新实现保留高频能力：
- * key 过期、字符串、Hash、List、Set、ZSet 与 JSON 对象读写；移除容易误用或造成阻塞的
- * {@code keys(pattern)}、非原子的“自增并设置过期”等接口。需要高级命令时可通过
- * {@link #getTemplate()} 使用原生模板。</p>
+ * <p>只覆盖高频能力：key 过期、字符串、Hash、List、Set、ZSet 与 JSON 对象读写。
+ * 有意<b>不提供</b> {@code keys(pattern)}（会阻塞 Redis）与非原子的“自增并设置过期”；
+ * 需要其他命令时通过 {@link #getTemplate()} 使用原生模板。</p>
  *
- * <p>对象序列化使用统一注入的 Jackson {@link ObjectMapper}，不再依赖 fastjson2。</p>
+ * <p>对象序列化使用统一注入的 Jackson {@link ObjectMapper}，不引入额外 JSON 依赖。</p>
  */
 public class RedisUtils {
 

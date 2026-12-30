@@ -8,8 +8,9 @@ import java.util.List;
 /**
  * 配置驱动的跨域规则。
  *
- * <p>原项目无条件放开 {@code allowedOriginPatterns("*")} 且允许携带凭证，存在跨站读取风险。
- * 新实现默认不启用；启用时必须提供明确的来源。若同时开启携带凭证，禁止直接使用 {@code "*"}。</p>
+ * <p>默认<b>不启用</b>：跨域必须显式开启。启用时必须提供明确的来源，且当
+ * {@code allowCredentials=true} 时禁止使用通配符 {@code "*"}——否则任意站点都能携带
+ * 凭证读取响应。</p>
  */
 public class CorsConfig implements WebMvcConfigurer {
 

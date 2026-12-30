@@ -3,7 +3,7 @@ package com.hpny.framework.web;
 import java.io.Serializable;
 
 /**
- * 统一响应包装，字段沿用既有项目的 {@code code / message / result} 约定。
+ * 统一响应包装，字段为 {@code code / message / result}。
  *
  * @param <T> 业务数据类型
  */

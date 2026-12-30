@@ -1,13 +1,13 @@
 package com.hpny.framework.web;
 
-import javax.validation.constraints.Max;
-import javax.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 
 /**
  * 分页查询入参。
  *
- * <p>与旧版 {@code PageInfo} 的差异：页码明确从 1 开始；单页条数限制为 1–200；
- * 排序字段必须在服务端通过白名单校验后再拼接查询，避免把前端输入直接当列名。</p>
+ * <p>页码从 1 开始；单页条数限制为 1–200；排序字段必须在服务端通过白名单校验后
+ * 再拼接查询，避免把前端输入直接当列名。</p>
  */
 public class PageQuery {
 

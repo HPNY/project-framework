@@ -3,8 +3,8 @@ package com.hpny.framework.web;
 /**
  * 可预期的业务异常。由 {@link GlobalExceptionHandler} 转换为统一响应。
  *
- * <p>与既有项目的区别：正确调用 {@link RuntimeException#RuntimeException(String, Throwable)}，
- * {@code getMessage()} 不再依赖字段遮蔽；同时携带 HTTP 状态码。</p>
+ * <p>同时携带业务错误码与 HTTP 状态码；{@code getMessage()} 直接来自构造参数，
+ * 不依赖字段遮蔽。</p>
  */
 public class BusinessException extends RuntimeException {
 

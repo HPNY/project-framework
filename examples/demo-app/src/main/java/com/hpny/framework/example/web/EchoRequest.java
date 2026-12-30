@@ -2,7 +2,7 @@ package com.hpny.framework.example.web;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-import javax.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotBlank;
 
 /**
  * 演示用入参：密码与令牌只允许写入，不会出现在响应 JSON 中。
