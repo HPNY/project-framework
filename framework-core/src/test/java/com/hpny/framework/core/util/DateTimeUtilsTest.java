@@ -38,6 +38,15 @@ class DateTimeUtilsTest {
     }
 
     @Test
+    void unicodeWhitespaceCountsAsBlank() {
+        // 契约是“空白输入返回 null”；全角空格与不换行空格同样是空白，不能退化成抛异常。
+        assertNull(DateTimeUtils.parseDate("\u3000"));
+        assertNull(DateTimeUtils.parseDate("\u00A0"));
+        assertNull(DateTimeUtils.parseDateTime(" \u3000\u00A0 "));
+        assertThrows(IllegalArgumentException.class, () -> DateTimeUtils.format(SAMPLE_DATE, "\u3000"));
+    }
+
+    @Test
     void dayBoundaries() {
         assertEquals(LocalDateTime.of(2024, 5, 17, 0, 0), DateTimeUtils.startOfDay(SAMPLE_DATE));
         assertEquals(SAMPLE_DATE.atTime(LocalTime.MAX), DateTimeUtils.endOfDay(SAMPLE_DATE));

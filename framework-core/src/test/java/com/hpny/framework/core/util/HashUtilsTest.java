@@ -2,8 +2,11 @@ package com.hpny.framework.core.util;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,9 +34,36 @@ class HashUtilsTest {
     }
 
     @Test
-    void nullArgumentsAreRejected() {
-        assertThrows(IllegalArgumentException.class, () -> HashUtils.sha256Hex((String) null));
-        assertThrows(IllegalArgumentException.class, () -> HashUtils.hmacSha256Hex("x", null));
+    void binaryOverloadsProduceTheSameDigestAsTextOverloads() {
+        // 每个算法都必须有 byte[] 重载，且结果与 String 版一致
+        assertEquals(HashUtils.sha256Hex("abc"), HashUtils.sha256Hex("abc".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(HashUtils.sha512Hex("abc"), HashUtils.sha512Hex("abc".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(HashUtils.sm3Hex("abc"), HashUtils.sm3Hex("abc".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(HashUtils.hmacSha256Hex("data", "key"),
+                HashUtils.hmacSha256Hex("data".getBytes(StandardCharsets.UTF_8), "key".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void binaryOverloadHandlesBytesThatAreNotValidUtf8() {
+        // 关键差异：byte[] 重载不需要把二进制绕成字符串，避免非法 UTF-8 被静默替换成 U+FFFD
+        byte[] binary = {(byte) 0xFF, (byte) 0xFE, 0x00, 0x7F};
+        String direct = HashUtils.sha256Hex(binary);
+        String viaString = HashUtils.sha256Hex(new String(binary, StandardCharsets.UTF_8));
+        assertNotEquals(direct, viaString, "二进制直接摘要不应等于先转字符串再摘要");
+    }
+
+    @Test
+    void nullArgumentsAreRejectedWithNullPointerExceptionAcrossOverloads() {
+        // null 语义统一为 JDK 惯例的 NullPointerException，不再出现 String 版 IAE / byte[] 版 NPE 的分裂
+        assertThrows(NullPointerException.class, () -> HashUtils.sha256Hex((String) null));
         assertThrows(NullPointerException.class, () -> HashUtils.sha256Hex((byte[]) null));
+        assertThrows(NullPointerException.class, () -> HashUtils.sha512Hex((String) null));
+        assertThrows(NullPointerException.class, () -> HashUtils.sha512Hex((byte[]) null));
+        assertThrows(NullPointerException.class, () -> HashUtils.sm3Hex((String) null));
+        assertThrows(NullPointerException.class, () -> HashUtils.sm3Hex((byte[]) null));
+        assertThrows(NullPointerException.class, () -> HashUtils.hmacSha256Hex("x", null));
+        assertThrows(NullPointerException.class, () -> HashUtils.hmacSha256Hex(null, "k"));
+        assertThrows(NullPointerException.class,
+                () -> HashUtils.hmacSha256Hex("x".getBytes(StandardCharsets.UTF_8), null));
     }
 }

@@ -69,12 +69,16 @@ public final class IdCardUtils {
 
     /**
      * 去除首尾空白并将末尾的 x 转为大写 X。
+     *
+     * <p>空白判定是 Unicode 感知的：全角空格（U+3000）与不换行空格（U+00A0）同样会被去除，
+     * 而 {@link String#trim()} 做不到——中文输入从表单、Excel 或 OCR 粘贴时这两种很常见。</p>
      */
     public static String normalize(String idCard) {
-        if (idCard == null) {
+        String stripped = CharUtils.strip(idCard);
+        if (stripped == null) {
             return null;
         }
-        String normalized = idCard.trim().toUpperCase(Locale.ROOT);
+        String normalized = stripped.toUpperCase(Locale.ROOT);
         return normalized.isEmpty() ? null : normalized;
     }
 

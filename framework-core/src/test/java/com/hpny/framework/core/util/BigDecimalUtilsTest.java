@@ -53,6 +53,13 @@ class BigDecimalUtilsTest {
     }
 
     @Test
+    void parseTreatsUnicodeWhitespaceAsBlank() {
+        assertNull(BigDecimalUtils.parse("\u3000"));
+        assertNull(BigDecimalUtils.parse("\u00A0"));
+        assertEquals(new BigDecimal("123.45"), BigDecimalUtils.parse("\u3000 123.45 \u00A0"));
+    }
+
+    @Test
     void invalidArgumentsAreRejected() {
         assertThrows(ArithmeticException.class,
                 () -> BigDecimalUtils.div(BigDecimal.ONE, BigDecimal.ZERO, 2));

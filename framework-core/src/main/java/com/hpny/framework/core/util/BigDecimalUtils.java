@@ -111,14 +111,11 @@ public final class BigDecimalUtils {
      * {@link NumberFormatException}。
      */
     public static BigDecimal parse(String value) {
-        if (value == null) {
+        String stripped = CharUtils.strip(value);
+        if (stripped == null || stripped.isEmpty()) {
             return null;
         }
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        return new BigDecimal(trimmed);
+        return new BigDecimal(stripped);
     }
 
     private static void requireScale(int scale) {

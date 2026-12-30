@@ -92,6 +92,16 @@ class IdCardUtilsTest {
     }
 
     @Test
+    void toleratesUnicodeWhitespaceAroundTheNumber() {
+        // 全角空格（U+3000）与不换行空格（U+00A0）来自表单/Excel/OCR 粘贴，必须一并去除；
+        // 只调 trim() 会把这些输入判成非法号码。
+        String padded = "\u3000" + SAMPLE_18 + "\u00A0";
+        assertEquals(SAMPLE_18, IdCardUtils.normalize(padded));
+        assertTrue(IdCardUtils.isValid(padded));
+        assertEquals("110105********002X", IdCardUtils.mask(padded));
+    }
+
+    @Test
     void rejectsDocumentsOutsideItsStructuredIdScope() {
         // 边界声明：护照/通行证没有校验位与内嵌生日，不属于本类范围，必须拒绝，
         // 否则调用方会以为拿到了一个"已校验"的结果。

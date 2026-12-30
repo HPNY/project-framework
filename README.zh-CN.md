@@ -125,10 +125,10 @@ cd ..\order-service
 | --- | --- | --- |
 | `BigDecimalUtils` | `add/sub/mul/div/round` 的 `double` 与 `BigDecimal` 重载、百分比、解析 | 统一用 `BigDecimal.valueOf` 转换 double，避免二进制浮点误差；除零与负数精度显式报错；只提供通用数值运算 |
 | `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析，非法日期（如 `2024-02-30`）抛 `DateTimeParseException` 而不是静默纠正；空白输入返回 `null` |
-| `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；统一 trim/大写；支持 81/82/83 港澳台居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常 |
+| `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；空白处理感知 Unicode（全角空格 U+3000 与不换行空格 U+00A0 一并去除）并统一大写；支持 81/82/83 港澳台居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常 |
 | `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
 | `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | P2 预留：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
-| `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较 | 固定 UTF-8；不提供 MD5；SM3 仅作为摘要原语，不当作带密钥签名 |
+| `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较，均同时提供 `String` 与 `byte[]` 重载 | 固定 UTF-8；不提供 MD5；`byte[]` 重载可对二进制直接摘要，无需绕经字符串（绕经会在非法 UTF-8 上被静默替换成 U+FFFD）；null 入参统一抛 `NullPointerException`；SM3 仅作为摘要原语，不当作带密钥签名 |
 | `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 每次加密使用随机 12 字节 IV 并带 128 位认证标签；密钥完全由调用方管理，框架不提供任何默认密钥 |
 
 证件工具的范围边界：**只覆盖"结构化证件"**——即带校验位、且内嵌出生日期与性别位的证件（居民身份证、港澳台居民居住证）。护照、通行证等不透明字符串不在 `IdCardUtils` 范围内，否则调用方会误以为拿到了一个"已校验"的结果。真实性最终必须由第三方实名核验接口保证。
@@ -327,7 +327,7 @@ framework:
 .\mvnw.cmd test
 ```
 
-- `framework-core`：37 个测试（数值精度、严格日期、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量、AES-GCM 篡改检测等）。
+- `framework-core`：46 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测等）。
 - `framework-spring-boot-starter`：47 个测试（分页、统一异常含 406/413/503、自动装配条件、脱敏键覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。

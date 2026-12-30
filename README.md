@@ -125,10 +125,10 @@ The script:
 | --- | --- | --- |
 | `BigDecimalUtils` | `add/sub/mul/div/round` with both `double` and `BigDecimal` overloads, percentages, parsing | Converts `double` via `BigDecimal.valueOf` to avoid binary floating-point error; division by zero and negative scale fail fast; generic arithmetic only |
 | `DateTimeUtils` | Parsing/formatting, day/week/month/quarter/half-year boundaries, age, days and full weeks | Strict parsing — an invalid date such as `2024-02-30` throws `DateTimeParseException` instead of being silently corrected; blank input returns `null` |
-| `IdCardUtils` | Chinese resident ID and HK/Macau/Taiwan residence permits: 15/18-digit validation, birth date, gender, age, 15→18 conversion, masking | Strict date validation; normalises trim/uppercase; supports the 81/82/83 permit prefixes (same structure and algorithm as the resident ID, so no extra branch); `mask` accepts only valid numbers and throws otherwise |
+| `IdCardUtils` | Chinese resident ID and HK/Macau/Taiwan residence permits: 15/18-digit validation, birth date, gender, age, 15→18 conversion, masking | Strict date validation; Unicode-aware trimming (ideographic space U+3000 and NBSP U+00A0 are stripped too) plus upper-casing; supports the 81/82/83 permit prefixes (same structure and algorithm as the resident ID, so no extra branch); `mask` accepts only valid numbers and throws otherwise |
 | `MaskingUtils` | Generic keep-head/tail masking (`maskHeadTail`) | The primitive extracted from `IdCardUtils.mask` and reused by every document utility; guarantees a non-empty input is never returned unchanged, and masks the whole value when head+tail would cover it |
 | `PassportUtils` | Passport number format check and masking (`isValid`/`normalize`/`mask`) | P2 placeholder: a passport number has no check digit and embeds no birth date or gender, so this **can only check format and character set, never authenticity**; delete the class if you do not need it |
-| `HashUtils` | SHA-256, SHA-512, HMAC-SHA256, SM3, constant-time comparison | Fixed UTF-8; no MD5; SM3 is a digest primitive, not a keyed signature |
+| `HashUtils` | SHA-256, SHA-512, HMAC-SHA256, SM3 and constant-time comparison, each with `String` and `byte[]` overloads | Fixed UTF-8; no MD5; `byte[]` overloads digest binary data directly instead of round-tripping through a String (which silently replaces invalid UTF-8 with U+FFFD); null arguments always throw `NullPointerException`; SM3 is a digest primitive, not a keyed signature |
 | `AesGcmUtils` | AES-128/192/256-GCM, Base64 helpers, random key generation | A fresh random 12-byte IV and a 128-bit auth tag per encryption; the key is managed entirely by the caller and the framework ships no default key |
 
 Document-utility boundary: **only "structured" documents are covered** — those that carry a check digit and embed a birth date and a gender digit (resident ID, residence permits). Opaque strings such as passports or travel permits are deliberately out of `IdCardUtils`, otherwise callers would mistake a format check for a validated identity. Authenticity must ultimately come from a third-party identity-verification service.
@@ -327,7 +327,7 @@ Notes:
 ./mvnw test
 ```
 
-- `framework-core`: 37 tests (numeric precision, strict dates, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors, AES-GCM tamper detection).
+- `framework-core`: 46 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection).
 - `framework-spring-boot-starter`: 47 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, masking coverage, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
 - `examples/demo-app`: 7 integration tests (real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, JWT-enabled scenario).
 

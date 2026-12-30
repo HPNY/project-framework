@@ -10,6 +10,8 @@ import java.time.format.ResolverStyle;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * 基于 Java 8 时间 API 的日期时间工具。
@@ -28,6 +30,14 @@ public final class DateTimeUtils {
     public static final String TIME_WITHOUT_SECOND = "HH:mm";
     public static final String DATE_TIME_WITHOUT_SECONDS = "yyyy-MM-dd HH:mm";
     public static final String JAVA8_TIME = "yyyyMMddHHmmss";
+
+    /**
+     * 按 pattern 缓存格式化器，避免在批量解析时反复编译 pattern。
+     *
+     * <p>必须声明在下面两个常量<b>之前</b>：静态字段按声明顺序初始化，而这两个常量初始化时
+     * 就会调用 {@link #formatter(String)} 来使用它。顺序写反会在类初始化阶段抛 NPE。</p>
+     */
+    private static final ConcurrentMap<String, DateTimeFormatter> FORMATTER_CACHE = new ConcurrentHashMap<>();
 
     private static final DateTimeFormatter DATE_FORMATTER = formatter(DATE);
     private static final DateTimeFormatter DATE_TIME_FORMATTER = formatter(DATE_TIME);
@@ -188,12 +198,24 @@ public final class DateTimeUtils {
         return daysInclusive(start, end) / 7;
     }
 
+    /**
+     * 取指定 pattern 的严格解析/格式化器，并按 pattern 缓存。
+     *
+     * <p>{@link DateTimeFormatter#ofPattern} 需要解析 pattern 并构建 builder，是日期操作里
+     * 最重的动作之一。工具类最常见的用法恰恰是在循环里按固定 pattern 批量解析（逐行读
+     * Excel/CSV），不缓存会随行数线性放大开销。{@code DateTimeFormatter} 不可变且线程安全，
+     * 可以安全缓存。</p>
+     *
+     * <p>空白校验必须留在 {@code computeIfAbsent} 之前，否则 null key 会抛
+     * {@link NullPointerException} 而不是约定的 {@link IllegalArgumentException}。</p>
+     */
     private static DateTimeFormatter formatter(String pattern) {
         if (isBlank(pattern)) {
             throw new IllegalArgumentException("pattern 不能为空");
         }
-        return DateTimeFormatter.ofPattern(toStrictPattern(pattern))
-                .withResolverStyle(ResolverStyle.STRICT);
+        return FORMATTER_CACHE.computeIfAbsent(pattern, p -> DateTimeFormatter
+                .ofPattern(toStrictPattern(p))
+                .withResolverStyle(ResolverStyle.STRICT));
     }
 
     /**
@@ -217,7 +239,11 @@ public final class DateTimeUtils {
         return result.toString();
     }
 
+    /**
+     * Unicode 感知的空白判定：除 ASCII 空白外，全角空格（U+3000）与不换行空格（U+00A0）
+     * 也算空白，与“空白输入返回 null”的契约保持一致。
+     */
     private static boolean isBlank(String value) {
-        return value == null || value.trim().isEmpty();
+        return CharUtils.isBlank(value);
     }
 }
