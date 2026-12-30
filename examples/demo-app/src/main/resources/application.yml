@@ -1,0 +1,51 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: framework-example
+  data:
+    redis:
+      repositories:
+        enabled: false
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+
+framework:
+  web:
+    cors:
+      enabled: false
+      # 启用示例：
+      # enabled: true
+      # allowed-origin-patterns:
+      #   - https://admin.example.com
+      # allow-credentials: true
+  logging:
+    trace-id:
+      enabled: true
+      header-name: X-Request-Id
+      mdc-key: traceId
+    api:
+      enabled: true
+      log-args: true
+      log-result: true
+      max-payload-length: 2048
+      extra-sensitive-keys: []
+  jwt:
+    # 默认关闭；启用时必须通过环境变量提供 Base64 编码的至少 32 字节随机密钥。
+    enabled: false
+    # secret: ${JWT_SECRET}
+    issuer: project-framework
+    audience: web
+    expiration: 12h
+    clock-skew: 30s
+
+logging:
+  file:
+    path: logs
+  level:
+    root: info
+    com.hpny.framework: info

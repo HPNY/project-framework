@@ -1,0 +1,79 @@
+package com.hpny.framework.core.util;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class DateTimeUtilsTest {
+
+    private static final LocalDate SAMPLE_DATE = LocalDate.of(2024, 5, 17);
+    private static final LocalDateTime SAMPLE_DATE_TIME = LocalDateTime.of(2024, 5, 17, 9, 8, 7);
+
+    @Test
+    void parseAndFormatStandardValues() {
+        assertEquals(SAMPLE_DATE, DateTimeUtils.parseDate(" 2024-05-17 "));
+        assertEquals(SAMPLE_DATE_TIME, DateTimeUtils.parseDateTime("2024-05-17 09:08:07"));
+        assertEquals("2024-05-17", DateTimeUtils.formatDate(SAMPLE_DATE));
+        assertEquals("2024-05-17 09:08:07", DateTimeUtils.formatDateTime(SAMPLE_DATE_TIME));
+        assertEquals("20240517", DateTimeUtils.format(SAMPLE_DATE, "yyyyMMdd"));
+        assertEquals("2024/05/17 09:08", DateTimeUtils.format(SAMPLE_DATE_TIME, "yyyy/MM/dd HH:mm"));
+        assertNull(DateTimeUtils.parseDate("   "));
+        assertNull(DateTimeUtils.parseDateTime(null));
+        assertNull(DateTimeUtils.formatDate(null));
+        assertNull(DateTimeUtils.formatDateTime(null));
+    }
+
+    @Test
+    void invalidInputIsNotSilentlySwallowed() {
+        assertThrows(DateTimeParseException.class, () -> DateTimeUtils.parseDate("2024-02-30"));
+        assertThrows(DateTimeParseException.class, () -> DateTimeUtils.parseDateTime("2024-05-17"));
+        assertThrows(IllegalArgumentException.class, () -> DateTimeUtils.format(SAMPLE_DATE, " "));
+    }
+
+    @Test
+    void dayBoundaries() {
+        assertEquals(LocalDateTime.of(2024, 5, 17, 0, 0), DateTimeUtils.startOfDay(SAMPLE_DATE));
+        assertEquals(SAMPLE_DATE.atTime(LocalTime.MAX), DateTimeUtils.endOfDay(SAMPLE_DATE));
+    }
+
+    @Test
+    void calendarPeriods() {
+        assertEquals(LocalDate.of(2024, 5, 13), DateTimeUtils.startOfWeek(SAMPLE_DATE));
+        assertEquals(LocalDate.of(2024, 5, 19), DateTimeUtils.endOfWeek(SAMPLE_DATE));
+        assertEquals(LocalDate.of(2024, 5, 1), DateTimeUtils.firstDayOfMonth(SAMPLE_DATE));
+        assertEquals(LocalDate.of(2024, 5, 31), DateTimeUtils.lastDayOfMonth(SAMPLE_DATE));
+        assertEquals(LocalDate.of(2024, 2, 1),
+                DateTimeUtils.firstDayOfMonth(LocalDate.of(2024, 2, 20)));
+        assertEquals(LocalDate.of(2024, 2, 29),
+                DateTimeUtils.lastDayOfMonth(LocalDate.of(2024, 2, 20)));
+        assertEquals(LocalDate.of(2024, 4, 1), DateTimeUtils.firstDayOfQuarter(SAMPLE_DATE));
+        assertEquals(LocalDate.of(2024, 6, 30), DateTimeUtils.lastDayOfQuarter(SAMPLE_DATE));
+        assertEquals(LocalDate.of(2024, 1, 1), DateTimeUtils.firstDayOfHalfYear(SAMPLE_DATE));
+        assertEquals(LocalDate.of(2024, 6, 30), DateTimeUtils.lastDayOfHalfYear(SAMPLE_DATE));
+        assertEquals(LocalDate.of(2024, 7, 1),
+                DateTimeUtils.firstDayOfHalfYear(LocalDate.of(2024, 10, 1)));
+        assertEquals(LocalDate.of(2024, 12, 31),
+                DateTimeUtils.lastDayOfHalfYear(LocalDate.of(2024, 10, 1)));
+    }
+
+    @Test
+    void ageAndDayCounting() {
+        assertEquals(23, DateTimeUtils.age(LocalDate.of(2000, 2, 29), LocalDate.of(2024, 2, 28)));
+        assertEquals(24, DateTimeUtils.age(LocalDate.of(2000, 2, 29), LocalDate.of(2024, 2, 29)));
+        assertNull(DateTimeUtils.age(null, LocalDate.of(2024, 1, 1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> DateTimeUtils.age(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 1)));
+
+        assertEquals(7, DateTimeUtils.daysInclusive(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 7)));
+        assertEquals(1, DateTimeUtils.fullWeeks(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 7)));
+        assertEquals(1, DateTimeUtils.fullWeeks(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 13)));
+        assertEquals(0, DateTimeUtils.daysInclusive(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 1)));
+    }
+}

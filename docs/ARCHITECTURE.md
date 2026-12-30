@@ -1,0 +1,135 @@
+# 架构与扩展说明
+
+## 1. 设计目标
+
+四个源项目均为 Spring Boot 2.7 / Java 8 单体，工具类在项目间大量复制，且同时混有通用能力与医疗业务规则。本框架的目标是：
+
+1. 将可跨项目复用的数值、日期、身份证、摘要、加密、日志、异常、分页、Redis、防重提交能力收敛为可版本化依赖。
+2. 保持 Java 8 / Spring Boot 2.7.16，降低接入旧项目的阻力。
+3. 默认安全：无硬编码密钥、默认不开启 CORS、日志默认脱敏、异常不泄漏堆栈。
+4. 显式接入：访问日志通过 `@ApiLog` 标记；JWT 默认关闭；Redis 能力仅在需要时调用。
+
+## 2. 模块与依赖
+
+```text
+framework-core
+   ▲
+   │（工具类）
+framework-spring-boot-starter
+   ▲
+   │（依赖 + 自动装配）
+examples/demo-app（或脚本生成的新业务服务）
+```
+
+- `framework-core` 没有 Spring 依赖，可单独作为工具库用于定时任务、批处理或其他非 Web 服务。仅 BouncyCastle 用于 SM3。
+- `framework-spring-boot-starter` 引入 Web、Validation、AOP、Redis、JJWT，并将通用组件注册为 Bean。
+- `examples/demo-app` 只依赖 Starter，不扫描框架包；它同时是新项目模板。
+- 根 POM 统一管理版本；第三方版本：Spring Boot 2.7.16、JJWT 0.12.5、BouncyCastle 1.70。
+
+## 3. 自动装配
+
+入口为 `FrameworkAutoConfiguration`，通过 Spring Boot 2.7 的 `META-INF/spring.factories` 注册；Bean 方法通过条件注解决定是否装配：
+
+| Bean | 条件 |
+| --- | --- |
+| `GlobalExceptionHandler` | Servlet Web 应用；不存在同类型 Bean |
+| `CorsConfig` | `framework.web.cors.enabled=true`；不存在同类型 Bean |
+| `FilterRegistrationBean<TraceIdFilter>` | Servlet Web 应用；`framework.logging.trace-id.enabled` 默认 true |
+| `LogSanitizer` | 存在 `ObjectMapper` |
+| `ApiLogAspect` | 存在 `LogSanitizer`、AspectJ；`framework.logging.api.enabled` 默认 true |
+| `JwtService` | `framework.jwt.enabled=true`；不存在同类型 Bean |
+| `RedisUtils` | 存在 `StringRedisTemplate`、`ObjectMapper` |
+| `RequestLockAspect` | 存在 `StringRedisTemplate`；AspectJ 可用 |
+
+自动装配排在 `RedisAutoConfiguration` 和 `JacksonAutoConfiguration` 之后，确保可以复用 Boot 创建的 `StringRedisTemplate` 与 `ObjectMapper`。业务项目可以声明同类型 Bean 覆盖默认实现。
+
+## 4. 请求处理链路
+
+```text
+HTTP 请求
+  │
+  ▼
+TraceIdFilter ─── 校验/生成 X-Request-Id，写入 MDC.traceId 与响应头
+  │
+  ▼
+Spring MVC ───── 路由、参数绑定与 Bean Validation
+  │
+  ▼
+@RequestLock（如存在） ── Redis SET NX 获取锁，失败返回 429
+  │
+  ▼
+@ApiLog（如存在） ────── 环绕 Controller，记录脱敏参数/结果/耗时/异常
+  │
+  ▼
+Controller → Service → Repository
+  │
+  ├─ 正常：ApiResponse<T>（code=10000, message, result）
+  └─ 异常：GlobalExceptionHandler → 对应 HTTP 状态 + ApiResponse
+  │
+  ▼
+TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
+```
+
+切面顺序：`RequestLockAspect` 为 `Ordered.HIGHEST_PRECEDENCE + 10`，包在业务事务外层（若业务添加 `@Transactional`），因此方法返回或抛出后先生成事务结果，再释放锁；锁释放使用 Lua 比较锁值，不会误删已过期的他人锁。
+
+## 5. 日志设计
+
+### 5.1 访问日志
+
+- 切点仅匹配 `@ApiLog` 或标注该注解的类，不再硬编码业务包，也不会自动拦截所有接口。
+- 记录字段：`outcome`（success/failure/error）、`target`、`httpMethod`、`uri`、`elapsedMs`、`args`、`result` 或 `error`。
+- 不记录请求头、Authorization、查询字符串、文件内容或流内容。
+- 业务异常（`BusinessException` 且 HTTP 状态 < 500）记 WARN，不打印堆栈；其他异常记 ERROR 并带堆栈后原样抛出。
+- `LogSanitizer` 先复制调用方的 `ObjectMapper` 并注册日志专用序列化器（嵌套 `byte[]`、`MultipartFile` 只输出长度/文件名），再把敏感字段整值替换为 `"***"`，最后按 `max-payload-length` 截断。每个请求单独处理，不共享可变序列化状态。
+
+### 5.2 MDC 与日志模板
+
+`TraceIdFilter` 校验传入的请求 ID 必须为 8–64 位 `[A-Za-z0-9._-]`，否则重新生成 32 位十六进制 ID，防止日志注入。`logback-spring.xml` 通过 `%X{traceId:-}` 输出到控制台与文件。
+
+推荐模板位于 `examples/demo-app/src/main/resources/logback-spring.xml`：
+
+- 控制台带颜色；
+- INFO 滚动文件，`SizeAndTimeBasedRollingPolicy`，默认 100MB/文件、保留 30 天、总量上限 10GB；
+- ERROR 单独滚动文件，保留 60 天、总量上限 5GB；
+- 文件扩展名为 `.log.gz`，压缩历史文件；
+- 日志路径取 `logging.file.path`（默认 `logs`），文件名前缀取 `spring.application.name`。
+
+当前使用同步 Appender；访问量大的服务可在外层包 `AsyncAppender`，并确保优雅停机时刷盘。
+
+## 6. JWT 设计
+
+- 仅实现 HS256，`JwtService` 构造时解析 Base64 密钥并要求至少 32 字节；解析器显式限定算法、签发者和受众。
+- 签发时强制生成/覆盖 `iss/sub/aud/iat/nbf/exp/jti`，并过滤调用方自定义声明中的保留字段。
+- 解析失败统一抛 `JwtTokenException`（HTTP 401）；过期与非法在消息上区分，但对外错误码一致。
+- `clock-skew` 默认 30 秒、最大 300 秒，缓解多节点时钟偏差。
+- **不包含**：用户登录、密码校验、角色权限、刷新令牌、吊销列表、密钥轮换（`kid`）。这些需结合 Spring Security、Redis 与会话策略实现；在需要退出即失效的场景，不能只依赖无状态 JWT。
+
+## 7. 扩展方式
+
+| 需求 | 扩展点 |
+| --- | --- |
+| 自定义错误码 | 业务枚举实现 `ErrorCode`，抛 `BusinessException(errorCode, message)` |
+| 替换统一响应或异常处理器 | 定义自己的 Bean，框架 Bean 使用 `@ConditionalOnMissingBean` 让位 |
+| 自定义 JWT 声明 | `createToken(subject, claims)`；保留字段不可覆盖 |
+| 跳过某个接口日志 | 不标 `@ApiLog`，或 `@ApiLog(args=false, result=false)` |
+| 追加脱敏字段 | `framework.logging.api.extra-sensitive-keys` |
+| 自定义脱敏规则 | 提供自己的 `LogSanitizer` Bean，或替换 `ApiLogAspect` |
+| 自定义 CORS | 开启属性配置，或自行注册 `WebMvcConfigurer` 并关闭 `framework.web.cors.enabled` |
+| 日志输出到 ELK | 在 logback 增加 Logstash/JSON encoder，保留 MDC 的 `traceId` |
+| 修改日志保存策略 | 直接编辑项目内的 `logback-spring.xml`；Starter 不强制日志配置 |
+
+## 8. 已知边界
+
+- 只支持 Spring Boot 2.x / `javax.*`；升级 Boot 3 需迁移到 `jakarta.*`、`AutoConfiguration.imports` 与 Java 17。
+- 分页集成依赖 Spring Data `Page/Pageable`，未引入 JPA 或 MyBatis；使用 MyBatis 时可用 `PageUtils.of(list, total, query)` 组装结果。
+- Redis 封装是常用子集，不含原 1400 行工具中的全部命令；高级命令通过 `RedisUtils.getTemplate()` 使用。
+- `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。
+- JWT 不包含刷新/吊销，Redis 不包含连接重试/熔断；示例不包含数据库访问层。
+- 旧 `ExcelUtils`、`LyraTokenUtil`、Access 导出、HIS 集成模型、Swagger 配置与本轮明确不纳入的业务工具未迁入，原因见 [SOURCE_MAP.md](SOURCE_MAP.md)。
+
+## 9. 测试策略
+
+- 纯工具用标准向量与边界输入测试（如 SM3/SHA/HMAC 标准摘要、AES-GCM 篡改、严格日期、身份证校验位）。
+- Starter 用 JUnit 5 + Mockito 测试 Spring 行为边界；统一异常处理用独立 MockMvc 验证真实状态码与响应结构。
+- 示例工程用 `@SpringBootTest` + MockMvc 验证自动装配、过滤器、切面、异常处理、JWT 开关的真实组合，并捕获日志断言未出现原始密码/令牌。
+- 脚手架脚本通过生成 `order-service` 并运行其测试完成验证。

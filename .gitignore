@@ -1,0 +1,23 @@
+# Maven
+target/
+**/target/
+*.class
+
+# 日志
+logs/
+**/logs/
+*.log
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# 系统
+.DS_Store
+Thumbs.db
