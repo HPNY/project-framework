@@ -323,7 +323,7 @@ mvn test
 ```
 
 - `framework-core`：37 个测试（数值精度、严格日期、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量、AES-GCM 篡改检测等）。
-- `framework-spring-boot-starter`：40 个测试（分页、统一异常、脱敏键覆盖、TraceId、JWT、Redis、CORS、防重提交锁与锁 key 生成等）。
+- `framework-spring-boot-starter`：41 个测试（分页、统一异常、脱敏键覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 另用脚手架脚本生成 `order-service` 示例项目并执行其 7 个测试，均已通过。
 
