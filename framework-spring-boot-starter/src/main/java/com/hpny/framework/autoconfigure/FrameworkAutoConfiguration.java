@@ -60,6 +60,9 @@ public class FrameworkAutoConfiguration {
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnProperty(prefix = "framework.logging.trace-id", name = "enabled",
             havingValue = "true", matchIfMissing = true)
+    // 按名字匹配而不是按类型：返回类型是 FilterRegistrationBean，按类型匹配会误伤
+    // 业务自己注册的其它 FilterRegistrationBean，导致 traceIdFilter 静默失效。
+    @ConditionalOnMissingBean(name = "traceIdFilter")
     public FilterRegistrationBean<TraceIdFilter> traceIdFilter(FrameworkLogProperties properties) {
         FilterRegistrationBean<TraceIdFilter> registration =
                 new FilterRegistrationBean<>(new TraceIdFilter(properties.getTraceId()));

@@ -139,7 +139,7 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | --- | --- | --- |
 | `web` | `ApiResponse<T>` | Unified `code / message / result` envelope |
 | `web` | `ErrorCode`, `CommonErrorCode`, `BusinessException` | Error-code contract and exception; business code can define its own enum implementing `ErrorCode` |
-| `web` | `GlobalExceptionHandler` | Handles business exceptions, Bean Validation, type/parameter errors, 404/405/415 and unknown exceptions; never leaks a stack trace to the client |
+| `web` | `GlobalExceptionHandler` | Handles business exceptions, Bean Validation, type/parameter errors, content negotiation (406), upload size (413), async timeout (503), 404/405/415 and unknown exceptions; never leaks a stack trace to the client |
 | `web` | `PageQuery`, `PageResult<T>`, `PageUtils` | 1-based page numbers; 1–200 per page; whitelisted sort columns; converts to/from Spring Data `Page`/`Pageable` |
 | `logging` | `@ApiLog`, `ApiLogAspect` | Opt-in access logging on a class or method; records target, HTTP method, URI, elapsed time, masked arguments and result |
 | `logging` | `LogSanitizer` | Masks passwords, tokens, secrets, ID cards, phone numbers, bank cards by field name; truncates long payloads; files and streams are recorded as type or length only |
@@ -173,10 +173,13 @@ Built-in error codes and their HTTP status:
 | `10403` | Forbidden | 403 |
 | `10404` | Resource not found | 404 |
 | `10405` | Method not supported | 405 |
+| `10406` | Requested response format not supported | 406 |
 | `10409` | Conflict | 409 |
+| `10413` | Request payload too large | 413 |
 | `10415` | Unsupported media type | 415 |
 | `10429` | Too many requests, please retry later | 429 |
 | `10500` | Internal error, please contact the administrator | 500 |
+| `10503` | Service temporarily unavailable, please retry later | 503 |
 
 Custom error codes:
 
@@ -325,7 +328,7 @@ Notes:
 ```
 
 - `framework-core`: 37 tests (numeric precision, strict dates, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors, AES-GCM tamper detection).
-- `framework-spring-boot-starter`: 41 tests (pagination, unified exceptions, masking coverage, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
+- `framework-spring-boot-starter`: 47 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, masking coverage, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
 - `examples/demo-app`: 7 integration tests (real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, JWT-enabled scenario).
 
 ## 8. License

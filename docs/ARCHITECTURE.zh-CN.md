@@ -120,6 +120,8 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 | 日志输出到 ELK | 在 logback 增加 Logstash/JSON encoder，保留 MDC 的 `traceId` |
 | 修改日志保存策略 | 直接编辑项目内的 `logback-spring.xml`；Starter 不强制日志配置 |
 
+`traceIdFilter` 按**名字**而不是按类型让位。它的返回类型是 `FilterRegistrationBean`，若按类型匹配，业务只要注册任意其它 `FilterRegistrationBean` 就会让它静默失效——追踪过滤器会无声消失。
+
 ## 8. 已知边界
 
 - 要求 Java 17+ 与 Spring Boot 3.2+（`jakarta.*` 命名空间）。**不支持 Spring Boot 2.x**；仍在 2.x 的项目请使用 1.0.x 版本线。

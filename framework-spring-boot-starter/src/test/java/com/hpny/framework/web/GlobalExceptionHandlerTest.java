@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -89,6 +91,36 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.message").value(not(containsString("database"))));
     }
 
+    /**
+     * 请求 {@code Accept: application/xml} 而服务端只能产出 JSON：内容协商失败必须返回 406，
+     * 不能被 {@code Exception} 兜底成 500（把"格式不支持"报成"服务崩溃"）。
+     *
+     * <p>这里只断言状态码：响应体为空是符合 HTTP 语义的——客户端声明的 Accept 中没有任何
+     * 服务端能产出的格式，因此错误体同样无法序列化。关键是状态码从 500 变成了正确的 406。</p>
+     */
+    @Test
+    void notAcceptableMediaTypeReturns406() throws Exception {
+        mockMvc.perform(get("/hello").accept(MediaType.APPLICATION_XML))
+                .andExpect(status().isNotAcceptable());
+    }
+
+    /** 上传超过服务端上限应返回 413，而不是 500。 */
+    @Test
+    void uploadTooLargeReturns413() throws Exception {
+        mockMvc.perform(get("/too-large"))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.code").value("10413"))
+                .andExpect(jsonPath("$.message").value("请求内容过大"));
+    }
+
+    /** 异步请求超时的语义是 503（可安全重试），不是 500。 */
+    @Test
+    void asyncTimeoutReturns503() throws Exception {
+        mockMvc.perform(get("/async-timeout"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("10503"));
+    }
+
     @RestController
     static class TestController {
 
@@ -120,6 +152,16 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/hello")
         public ApiResponse<String> hello() {
             return ApiResponse.success("hello");
+        }
+
+        @GetMapping("/too-large")
+        public ApiResponse<Void> tooLarge() {
+            throw new MaxUploadSizeExceededException(1024L);
+        }
+
+        @GetMapping("/async-timeout")
+        public ApiResponse<Void> asyncTimeout() {
+            throw new AsyncRequestTimeoutException();
         }
     }
 

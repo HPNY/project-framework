@@ -120,6 +120,8 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 | Ship logs to ELK | Add a Logstash/JSON encoder in logback and keep the `traceId` MDC key |
 | Change log retention | Edit the project's own `logback-spring.xml`; the starter never forces logging configuration |
 
+`traceIdFilter` yields by **bean name**, not by type. Its return type is `FilterRegistrationBean`, so type-based matching would silently suppress it whenever a business registers any other `FilterRegistrationBean` — the trace filter would disappear with no warning.
+
 ## 8. Known boundaries
 
 - Requires Java 17+ and Spring Boot 3.2+ (`jakarta.*` namespace). **Spring Boot 2.x is not supported**; use the 1.0.x line for projects still on 2.x.

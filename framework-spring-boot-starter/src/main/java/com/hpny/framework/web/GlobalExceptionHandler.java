@@ -11,13 +11,16 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -119,6 +122,42 @@ public class GlobalExceptionHandler {
                                                                          HttpServletRequest request) {
         CommonErrorCode code = CommonErrorCode.UNSUPPORTED_MEDIA_TYPE;
         log.debug("不支持的媒体类型 method={} path={} message={}", method(request), path(request), ex.getMessage());
+        return ResponseEntity.status(code.getHttpStatus()).body(ApiResponse.<Void>failure(code));
+    }
+
+    /**
+     * 内容协商失败：客户端 {@code Accept} 头要求的响应格式服务端无法提供。
+     * 不显式处理会被 {@code Exception} 兜底成 500，把"格式不支持"报成"服务崩溃"。
+     */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNotAcceptable(HttpMediaTypeNotAcceptableException ex,
+                                                                 HttpServletRequest request) {
+        CommonErrorCode code = CommonErrorCode.NOT_ACCEPTABLE;
+        log.debug("响应格式不支持 method={} path={} message={}", method(request), path(request), ex.getMessage());
+        return ResponseEntity.status(code.getHttpStatus()).body(ApiResponse.<Void>failure(code));
+    }
+
+    /**
+     * 上传内容超过服务端上限（{@code spring.servlet.multipart.max-file-size} 等）。
+     * 不显式处理同样会被兜底成 500，真实原因"文件太大"会丢失。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handlePayloadTooLarge(MaxUploadSizeExceededException ex,
+                                                                  HttpServletRequest request) {
+        CommonErrorCode code = CommonErrorCode.PAYLOAD_TOO_LARGE;
+        log.warn("请求内容过大 method={} path={} message={}", method(request), path(request), ex.getMessage());
+        return ResponseEntity.status(code.getHttpStatus()).body(ApiResponse.<Void>failure(code));
+    }
+
+    /**
+     * 异步请求超时（{@code spring.mvc.async.request-timeout}）。语义是 503 而非 500：
+     * 客户端可以安全重试，而 500 会让它以为服务端崩了。
+     */
+    @ExceptionHandler(AsyncRequestTimeoutException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAsyncTimeout(AsyncRequestTimeoutException ex,
+                                                               HttpServletRequest request) {
+        CommonErrorCode code = CommonErrorCode.SERVICE_UNAVAILABLE;
+        log.warn("异步请求超时 method={} path={}", method(request), path(request));
         return ResponseEntity.status(code.getHttpStatus()).body(ApiResponse.<Void>failure(code));
     }
 

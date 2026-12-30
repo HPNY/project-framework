@@ -139,7 +139,7 @@ cd ..\order-service
 | --- | --- | --- |
 | `web` | `ApiResponse<T>` | `code / message / result` 统一响应 |
 | `web` | `ErrorCode`、`CommonErrorCode`、`BusinessException` | 业务错误码契约与异常；业务可自定义枚举实现 `ErrorCode` |
-| `web` | `GlobalExceptionHandler` | 统一处理业务异常、Bean Validation、类型/参数错误、404/405/415、未知异常；不向客户端泄漏堆栈 |
+| `web` | `GlobalExceptionHandler` | 统一处理业务异常、Bean Validation、类型/参数错误、内容协商 406、上传超限 413、异步超时 503、404/405/415、未知异常；不向客户端泄漏堆栈 |
 | `web` | `PageQuery`、`PageResult<T>`、`PageUtils` | 1 起始页码；单页 1–200；支持排序字段白名单；与 Spring Data `Page/Pageable` 互转 |
 | `logging` | `@ApiLog`、`ApiLogAspect` | 显式标记需要访问日志的类/方法；记录目标、HTTP 方法、URI、耗时、脱敏参数、脱敏结果 |
 | `logging` | `LogSanitizer` | 按字段名脱敏密码、令牌、密钥、身份证、手机号、银行卡等；截断超长内容；文件/流只记录类型或长度 |
@@ -173,10 +173,13 @@ public ApiResponse<OrderView> get(@PathVariable Long id) {
 | `10403` | 无权访问 | 403 |
 | `10404` | 资源不存在 | 404 |
 | `10405` | 请求方法不支持 | 405 |
+| `10406` | 请求的响应格式不支持 | 406 |
 | `10409` | 请求冲突 | 409 |
+| `10413` | 请求内容过大 | 413 |
 | `10415` | 不支持的媒体类型 | 415 |
 | `10429` | 操作过于频繁，请稍后重试 | 429 |
 | `10500` | 系统异常，请联系管理员 | 500 |
+| `10503` | 服务暂时不可用，请稍后重试 | 503 |
 
 业务自定义错误码示例：
 
@@ -325,7 +328,7 @@ framework:
 ```
 
 - `framework-core`：37 个测试（数值精度、严格日期、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量、AES-GCM 篡改检测等）。
-- `framework-spring-boot-starter`：41 个测试（分页、统一异常、脱敏键覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
+- `framework-spring-boot-starter`：47 个测试（分页、统一异常含 406/413/503、自动装配条件、脱敏键覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 
