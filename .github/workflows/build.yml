@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: JDK ${{ matrix.java }} / mvn clean verify
+    name: JDK ${{ matrix.java }} / ./mvnw clean verify
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -28,8 +28,9 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: maven
 
+      # 用 Maven Wrapper（锁定 3.9.9），保证 CI 与本地使用同一 Maven 版本
       - name: Build and test
-        run: mvn -B -ntp clean verify
+        run: ./mvnw -B -ntp clean verify
 
       - name: Upload test reports
         if: always()
