@@ -33,8 +33,6 @@ project-framework
 └── pom.xml
 ```
 
-> `docs/` is currently available in Chinese only.
-
 ## 2. Quick start
 
 Requirements: **JDK 17+** and Maven 3.6.3+. Every push is verified by GitHub Actions on a JDK 17/21 matrix. The example does not need a running Redis unless you actually exercise Redis features.
@@ -316,9 +314,9 @@ Notes:
 - `framework.logging.api.enabled=false` skips registering the access-log aspect; `framework.logging.trace-id.enabled=false` skips the tracing filter.
 - Arguments and results longer than `max-payload-length` are truncated with a marker appended.
 - To replace the unified response or exception handling, declare your own bean: every framework bean carries `@ConditionalOnMissingBean` and yields. The single exception is `traceIdFilter` — set `framework.logging.trace-id.enabled=false` and register your own filter to keep control of ordering.
-- See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for extension points, the request pipeline and limits.
+- See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for extension points, the request pipeline and limits. A Chinese version is available at [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md).
 
-**Read [docs/SECURITY.md](docs/SECURITY.md) before going live.**
+**Read [docs/SECURITY.md](docs/SECURITY.md) before going live.** A Chinese version is available at [docs/SECURITY.zh-CN.md](docs/SECURITY.zh-CN.md).
 
 ## 7. Tests
 

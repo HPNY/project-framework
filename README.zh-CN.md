@@ -314,9 +314,9 @@ framework:
 - `framework.logging.api.enabled=false` 时不注册访问日志切面；`framework.logging.trace-id.enabled=false` 时不注册追踪过滤器。
 - 参数、结果长度超过 `max-payload-length` 时截断并追加截断标记。
 - 自定义 `Code`/`Message` 契约或响应字段时，可提供自己的 Bean，框架 Bean 均带 `@ConditionalOnMissingBean` 并让位。**唯一例外是 `traceIdFilter`**：请设置 `framework.logging.trace-id.enabled=false` 后自行注册，以便自行控制过滤器顺序。
-- 更多扩展点、请求链路和限制见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+- 更多扩展点、请求链路和限制见 [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md)（英文版：[ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 
-上线前必读安全事项见 [docs/SECURITY.md](docs/SECURITY.md)。
+上线前必读安全事项见 [docs/SECURITY.zh-CN.md](docs/SECURITY.zh-CN.md)（英文版：[SECURITY.md](docs/SECURITY.md)）。
 
 ## 7. 测试
 

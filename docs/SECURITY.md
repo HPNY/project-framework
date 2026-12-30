@@ -1,55 +1,57 @@
-# 安全说明
+# Security notes
 
-本文记录本框架内置的安全措施、安全默认值，以及**使用方必须自行承担**的安全责任。
+[English](SECURITY.md) | [简体中文](SECURITY.zh-CN.md)
 
-> 本文所述措施来自静态设计与代码审查，未进行动态渗透测试。业务系统上线前应由相关负责人完成风险确认与修复。
+This document records the security measures built into the framework, its secure defaults, and the responsibilities that **consumers must take on themselves**.
 
-## 1. 框架内置的安全措施
+> The measures below come from static design and code review; no dynamic penetration testing was performed. Before a business system goes live, its owner should confirm and remediate the remaining risks.
 
-| 风险 | 框架处理 |
+## 1. Security measures built into the framework
+
+| Risk | How the framework handles it |
 | --- | --- |
-| 硬编码密钥 | 框架源码**不包含任何密钥**；JWT 默认关闭，启用必须从环境变量或密钥管理系统提供 Base64 随机密钥，过短或缺失时启动失败 |
-| JWT 校验不足 | 固定 HS256 算法白名单、强制校验 `iss` / `aud`、必备检查 `exp` / `iat` / `jti` / `sub`；时钟偏差上限 300 秒；失败统一 401 |
-| 不安全的对称加密 | `AesGcmUtils` 使用 AES-GCM、每次随机 12 字节 IV、128 位认证标签校验；密钥完全由调用方注入 |
-| MD5 与快速摘要 | 不提供 MD5；提供 SHA-256 / SHA-512 / HMAC-SHA256 / SM3 摘要原语与常量时间比较 |
-| 口令存储 | **不提供**口令哈希能力，也不建议用快速摘要存口令；口令必须使用 Argon2id / scrypt / PBKDF2 / BCrypt 等加盐慢哈希 |
-| 日志泄漏令牌 | 访问日志由 `@ApiLog` 显式触发，不读取/记录请求头与令牌；密码、令牌、密钥、证件、手机号、银行卡等字段自动替换为 `***` |
-| 二进制/文件日志膨胀或泄密 | 嵌套 `byte[]` 只记录长度；`MultipartFile` 只记录文件名与大小；流与 Servlet 对象不展开 |
-| 堆栈泄漏 | 全局异常处理写结构化日志；客户端只收到通用错误信息与稳定错误码 |
-| CORS 默认任意来源 | 默认关闭；启用必须显式配置来源；携带凭证时禁止通配符来源 |
-| TraceId 日志注入 | 只接受 8–64 位字符白名单的请求 ID，否则重新生成；请求结束后恢复 MDC |
-| 身份证/护照脱敏失效 | `mask` 只接受合法证件号，非法输入抛异常；`MaskingUtils` 保证非空入参绝不原样返回 |
+| Hard-coded keys | The framework source contains **no keys**. JWT is disabled by default; enabling it requires a Base64 random secret from an environment variable or a key-management system, and startup fails if it is missing or too short |
+| Insufficient JWT validation | Fixed HS256 algorithm allow-list, enforced `iss` / `aud`, required checks on `exp` / `iat` / `jti` / `sub`, a 300-second clock-skew ceiling, and a uniform 401 on failure |
+| Insecure symmetric encryption | `AesGcmUtils` uses AES-GCM with a fresh random 12-byte IV per encryption and a 128-bit auth tag; the key is injected entirely by the caller |
+| MD5 and fast digests | No MD5. Provides SHA-256 / SHA-512 / HMAC-SHA256 / SM3 digest primitives plus constant-time comparison |
+| Password storage | **No password hashing is provided**, and fast digests must not be used for passwords. Use a salted slow hash such as Argon2id / scrypt / PBKDF2 / BCrypt |
+| Tokens leaking into logs | Access logging is triggered explicitly by `@ApiLog` and never reads or records headers or tokens; password, token, secret, ID-card, phone and bank-card fields are replaced with `***` automatically |
+| Binary/file log bloat or leakage | Nested `byte[]` is recorded as length only; `MultipartFile` as filename and size only; streams and servlet objects are never expanded |
+| Stack-trace leakage | Global exception handling writes structured logs; clients receive only a generic message and a stable error code |
+| CORS allowing any origin by default | Off by default; when enabled, origins must be configured explicitly, and wildcard origins are rejected together with credentials |
+| TraceId log injection | Only request IDs matching an 8–64 character allow-list are accepted; anything else is regenerated. MDC is restored after the request |
+| ID/passport masking failing silently | `mask` accepts only valid document numbers and throws otherwise; `MaskingUtils` guarantees a non-empty input is never returned unchanged |
 
-## 2. 使用框架时必须自行承担的事项
+## 2. What consumers must handle themselves
 
-### 2.1 密钥与配置
+### 2.1 Keys and configuration
 
-- `framework.jwt.enabled` 默认 `false` 仅是“未启用”，**不等于接口已受保护**。一旦对外提供业务接口，必须接入认证/授权过滤器。
-- 密钥从环境变量、密钥管理系统或配置中心读取，不要写入 `application.yml` 明文提交到仓库。
-- 不要关闭 TLS 证书校验。
-- 框架升级或密钥疑似泄露时，必须轮换密钥；轮换方案见 [ARCHITECTURE.md](ARCHITECTURE.md) 的 JWT 设计说明。
+- `framework.jwt.enabled` defaults to `false`, which only means "not enabled" — **it does not mean your endpoints are protected**. If you expose business endpoints, you must add an authentication/authorisation filter.
+- Read keys from environment variables, a key-management system or a configuration service. Never commit them in plaintext in `application.yml`.
+- Do not disable TLS certificate validation.
+- Rotate keys when the framework is upgraded or a key may have leaked. See the JWT design section in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-### 2.2 认证与授权
+### 2.2 Authentication and authorisation
 
-- `JwtService` 只做令牌签发与校验，**不包含**登录、刷新令牌、吊销列表与权限控制。需要“退出即失效”时，用 Redis 维护 `jti` 黑名单，并在统一过滤器或 Spring Security 中接入鉴权。
-- 不要把组织标识/租户号塞进 `iss`；组织与租户应作为独立业务声明并在业务侧校验。
-- 为所有公开接口设置上传大小、超时与限流。
+- `JwtService` only issues and validates tokens. It **does not include** login, refresh tokens, a revocation list or permission checks. For "logout means invalid", maintain a `jti` blacklist in Redis and enforce it in a unified filter or Spring Security.
+- Do not put an organisation or tenant identifier into `iss`. Carry it as a separate business claim and validate it on your side.
+- Set upload size limits, timeouts and rate limits on every public endpoint.
 
-### 2.3 业务侧责任
+### 2.3 Business-side responsibilities
 
-- 日志脱敏是“按字段名 + 内容形态”的安全网，不是数据分类分级系统。业务应避免把完整证件号、个人隐私、密钥等放入被 `@ApiLog` 标注接口的普通字段；新增敏感字段时请加入 `extra-sensitive-keys` 或使用 `@ApiLog(args=false)`。
-- `@RequestLock` 只能避免短时间重复提交，**不提供跨请求幂等性保证**；关键业务仍需数据库唯一约束或幂等表。
-- 证件真实性不能靠本地校验保证：`IdCardUtils` / `PassportUtils` 只做格式与结构校验，真实身份核验必须调用第三方实名核验接口。
+- Log masking is a safety net based on **field names and content shapes**, not a data-classification system. Avoid putting full document numbers, personal data or secrets into ordinary fields of an `@ApiLog`-annotated endpoint; add new sensitive fields to `extra-sensitive-keys` or use `@ApiLog(args=false)`.
+- `@RequestLock` only prevents rapid duplicate submissions and **does not guarantee cross-request idempotency**. Critical operations still need a unique database constraint or an idempotency table.
+- Local validation can never prove authenticity: `IdCardUtils` / `PassportUtils` only check format and structure. Real identity verification must call a third-party identity-verification service.
 
-## 3. 安全默认值速查
+## 3. Secure defaults at a glance
 
-| 配置 | 默认值 | 安全含义 |
+| Setting | Default | Security meaning |
 | --- | --- | --- |
-| `framework.jwt.enabled` | `false` | 不自动注册 `JwtService`；启用需要自备强密钥 |
-| `framework.web.cors.enabled` | `false` | 不开放跨域 |
-| `framework.logging.trace-id.enabled` | `true` | 自动生成/透传请求 ID，并清理 MDC |
-| `framework.logging.api.enabled` | `true` | 仅对 `@ApiLog` 生效，不拦截未标记接口 |
-| `framework.logging.api.log-args` | `true` | 记录参数（已脱敏）；敏感接口应显式关闭 |
-| `framework.logging.api.log-result` | `true` | 记录返回值（已脱敏）；敏感接口应显式关闭 |
-| `framework.logging.api.max-payload-length` | `2048` | 限制日志单条载荷长度 |
-| `framework.jwt.clock-skew` | `30s` | 多节点时钟偏差容忍，上限 300 秒 |
+| `framework.jwt.enabled` | `false` | `JwtService` is not registered; enabling requires a strong secret |
+| `framework.web.cors.enabled` | `false` | Cross-origin requests are not allowed |
+| `framework.logging.trace-id.enabled` | `true` | Request IDs are generated/propagated and MDC is cleaned up |
+| `framework.logging.api.enabled` | `true` | Applies only to `@ApiLog`; unannotated endpoints are untouched |
+| `framework.logging.api.log-args` | `true` | Arguments are logged (masked); disable explicitly on sensitive endpoints |
+| `framework.logging.api.log-result` | `true` | Results are logged (masked); disable explicitly on sensitive endpoints |
+| `framework.logging.api.max-payload-length` | `2048` | Caps the size of a single log payload |
+| `framework.jwt.clock-skew` | `30s` | Clock-drift tolerance across nodes, capped at 300 seconds |
