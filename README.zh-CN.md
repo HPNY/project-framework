@@ -35,17 +35,17 @@ project-framework
 
 ## 2. 快速开始
 
-环境要求：**JDK 17+**、Maven 3.6.3+。每次推送都由 GitHub Actions 在 JDK 17/21 矩阵上验证。示例默认不要求本机启动 Redis；只有实际调用 Redis 能力时才需要可用实例。
+环境要求：**JDK 17+**。**无需安装 Maven**——仓库自带 Maven Wrapper（锁定 Maven 3.9.9），下面所有命令用 `.\mvnw.cmd` 即可（Linux/macOS 用 `./mvnw`）。每次推送都由 GitHub Actions 在 JDK 17/21 矩阵上验证。示例默认不要求本机启动 Redis；只有实际调用 Redis 能力时才需要可用实例。
 
 ```powershell
 cd project-framework
 
 # 运行全部测试并安装到本地 Maven 仓库
-mvn clean install
+.\mvnw.cmd clean install
 
 # 启动示例（也可以直接 java -jar examples/demo-app/target/framework-example-2.0.0.jar）
 cd examples/demo-app
-mvn spring-boot:run
+.\mvnw.cmd spring-boot:run
 ```
 
 验证接口：
@@ -91,7 +91,7 @@ Invoke-RestMethod "http://localhost:8080/api/demo/page?pageNumber=1&pageSize=2"
 
 ```powershell
 cd project-framework
-mvn install
+.\mvnw.cmd install
 ```
 
 再生成一个独立的新项目：
@@ -104,8 +104,8 @@ mvn install
   -TargetDirectory ..\order-service
 
 cd ..\order-service
-mvn test
-mvn spring-boot:run
+.\mvnw.cmd test
+.\mvnw.cmd spring-boot:run
 ```
 
 脚本会：
@@ -321,13 +321,13 @@ framework:
 ## 7. 测试
 
 ```powershell
-mvn test
+.\mvnw.cmd test
 ```
 
 - `framework-core`：37 个测试（数值精度、严格日期、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量、AES-GCM 篡改检测等）。
 - `framework-spring-boot-starter`：41 个测试（分页、统一异常、脱敏键覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
-- 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `mvn clean verify` 验证。
+- 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 
 ## 8. 许可证
 

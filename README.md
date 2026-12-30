@@ -35,17 +35,17 @@ project-framework
 
 ## 2. Quick start
 
-Requirements: **JDK 17+** and Maven 3.6.3+. Every push is verified by GitHub Actions on a JDK 17/21 matrix. The example does not need a running Redis unless you actually exercise Redis features.
+Requirements: **JDK 17+**. Maven does **not** need to be installed — the repository ships a Maven Wrapper pinned to Maven 3.9.9, so use `./mvnw` for every command below (Windows PowerShell: `.\mvnw.cmd`). Every push is verified by GitHub Actions on a JDK 17/21 matrix. The example does not need a running Redis unless you actually exercise Redis features.
 
 ```powershell
 cd project-framework
 
 # Run all tests and install into the local Maven repository
-mvn clean install
+./mvnw clean install
 
 # Start the example (or run java -jar examples/demo-app/target/framework-example-2.0.0.jar)
 cd examples/demo-app
-mvn spring-boot:run
+./mvnw spring-boot:run
 ```
 
 Exercise the endpoints:
@@ -91,7 +91,7 @@ Install the framework once:
 
 ```powershell
 cd project-framework
-mvn install
+./mvnw install
 ```
 
 Then generate a standalone project:
@@ -104,8 +104,8 @@ Then generate a standalone project:
   -TargetDirectory ..\order-service
 
 cd ..\order-service
-mvn test
-mvn spring-boot:run
+./mvnw test
+./mvnw spring-boot:run
 ```
 
 The script:
@@ -321,7 +321,7 @@ Notes:
 ## 7. Tests
 
 ```powershell
-mvn test
+./mvnw test
 ```
 
 - `framework-core`: 37 tests (numeric precision, strict dates, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors, AES-GCM tamper detection).

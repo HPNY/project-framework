@@ -135,4 +135,4 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 - Plain utilities are tested with standard vectors and boundary inputs (SM3/SHA/HMAC standard digests, AES-GCM tamper detection, strict dates, ID check digits).
 - The starter uses JUnit 5 + Mockito for Spring behaviour boundaries; unified exception handling is verified with a standalone MockMvc so real status codes and response shapes are asserted.
 - The example uses `@SpringBootTest` + MockMvc to verify auto-configuration, filters, aspects, exception handling and the JWT toggle in real combinations, and captures logs to assert that raw passwords and tokens never appear.
-- Every push runs `mvn -B clean verify` on a JDK 17/21 matrix in GitHub Actions.
+- Every push runs `./mvnw -B clean verify` on a JDK 17/21 matrix in GitHub Actions.
