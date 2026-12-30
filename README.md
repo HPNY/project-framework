@@ -15,6 +15,9 @@ project-framework
 │       ├── IdCardUtils                # Chinese resident ID + HK/Macau/Taiwan residence permits
 │       ├── PassportUtils              # Passport number format check & masking (P2, not verification)
 │       ├── MaskingUtils               # Generic keep-head/tail masking primitive
+│       ├── BeanMapUtils               # Bean ↔ Map conversion with explicit coercion rules
+│       ├── FileUtils                  # Byte/text file IO plus Base64 codec
+│       ├── RandomStringUtils          # SecureRandom-based random strings (codes, nonces)
 │       ├── HashUtils                  # SHA-256/512, HMAC-SHA256, SM3, constant-time compare
 │       └── AesGcmUtils                # AES-GCM authenticated encryption (random IV)
 ├── framework-spring-boot-starter      # Auto-configured Spring Boot starter
@@ -22,6 +25,8 @@ project-framework
 │       ├── autoconfigure              # Auto-configuration entry point
 │       ├── web                        # Unified response, pagination, exceptions, CORS
 │       ├── logging                    # @ApiLog, masking, TraceId, access-log aspect
+│       ├── validation                 # @InArray, @IdCardValid declarative constraints
+│       ├── jackson                    # @Masked response-field masking
 │       ├── security                   # JwtService and its properties
 │       ├── redis                      # RedisUtils
 │       └── lock                       # @RequestLock / @RequestKeyParam / Lua release
@@ -29,7 +34,8 @@ project-framework
 ├── scripts/new-project.ps1            # Scaffold a standalone project
 ├── docs
 │   ├── ARCHITECTURE.md                # Architecture, request flow, extension points, limits
-│   └── SECURITY.md                    # Security measures, defaults, consumer responsibilities
+│   ├── SECURITY.md                    # Security measures, defaults, consumer responsibilities
+│   └── ROADMAP.md                     # Remaining P1/P2 improvements
 └── pom.xml
 ```
 
@@ -127,6 +133,9 @@ The script:
 | `DateTimeUtils` | Parsing/formatting, day/week/month/quarter/half-year boundaries, age, days and full weeks | Strict parsing — an invalid date such as `2024-02-30` throws `DateTimeParseException` instead of being silently corrected; blank input returns `null` |
 | `IdCardUtils` | Chinese resident ID and HK/Macau/Taiwan residence permits: 15/18-digit validation, birth date, gender, age, 15→18 conversion, masking | Strict date validation; Unicode-aware trimming (ideographic space U+3000 and NBSP U+00A0 are stripped too) plus upper-casing; supports the 81/82/83 permit prefixes (same structure and algorithm as the resident ID, so no extra branch); `mask` accepts only valid numbers and throws otherwise |
 | `MaskingUtils` | Generic keep-head/tail masking (`maskHeadTail`) | The primitive extracted from `IdCardUtils.mask` and reused by every document utility; guarantees a non-empty input is never returned unchanged, and masks the whole value when head+tail would cover it |
+| `BeanMapUtils` | Bean ↔ `Map<String,Object>` conversion | Built on the JDK `Introspector`, so it follows JavaBeans semantics (readable properties only — no static, transient or computed fields); `beanToMap(bean, true)` keeps nulls; `mapToBean` coerces between numbers and `String` and **throws on incompatible types instead of silently dropping data** |
+| `FileUtils` | Byte/text file IO, Base64 codec, human-readable size | Built on `Files` and `java.util.Base64` — **not** `sun.misc.BASE64Encoder`, which was removed in JDK 9 and will not compile on 17; writes create parent directories automatically |
+| `RandomStringUtils` | Secure random strings: `alphanumeric` / `numeric` / `letters` | Uses `SecureRandom`, not `java.util.Random` (predictable, so useless for verification codes or tokens); documented as **not** a key generator |
 | `PassportUtils` | Passport number format check and masking (`isValid`/`normalize`/`mask`) | P2 placeholder: a passport number has no check digit and embeds no birth date or gender, so this **can only check format and character set, never authenticity**; delete the class if you do not need it |
 | `HashUtils` | SHA-256, SHA-512, HMAC-SHA256, SM3 and constant-time comparison, each with `String` and `byte[]` overloads | Fixed UTF-8; no MD5; `byte[]` overloads digest binary data directly instead of round-tripping through a String (which silently replaces invalid UTF-8 with U+FFFD); null arguments always throw `NullPointerException`; SM3 is a digest primitive, not a keyed signature |
 | `AesGcmUtils` | AES-128/192/256-GCM, Base64 helpers, random key generation | A fresh random 12-byte IV and a 128-bit auth tag per encryption; the key is managed entirely by the caller and the framework ships no default key |
@@ -147,6 +156,9 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | `security` | `JwtService`, `JwtProperties`, `JwtTokenException` | Config-injected HS256 JWT issuing and validation; enforces issuer, audience, algorithm, expiry and required claims |
 | `redis` | `RedisUtils` | Trimmed Redis operations plus Jackson-backed JSON object read/write |
 | `lock` | `@RequestLock`, `@RequestKeyParam`, `RequestLockAspect` | Redis `SET NX` locking with Lua compare-and-delete release; lock keys are derived from annotated parameters or nested fields |
+| `validation` | `@InArray` | Restricts a value to a fixed set; `ignoreCase` and `allowBlank` are configurable, and `allowBlank=false` rejects `null` and blanks too |
+| `validation` | `@IdCardValid` | Declarative ID/residence-permit validation; delegates to `IdCardUtils`, so the rules never drift apart |
+| `jackson` | `@Masked` + `MaskType` | Masks a field **in the API response** (`ALL` / `MOBILE` / `ID_CARD`); the value is never mutated, so the same entity can still be persisted |
 
 ## 5. Usage
 
@@ -321,14 +333,16 @@ Notes:
 
 **Read [docs/SECURITY.md](docs/SECURITY.md) before going live.** A Chinese version is available at [docs/SECURITY.zh-CN.md](docs/SECURITY.zh-CN.md).
 
+For remaining improvements and their priority, see [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## 7. Tests
 
 ```powershell
 ./mvnw test
 ```
 
-- `framework-core`: 46 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection).
-- `framework-spring-boot-starter`: 47 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, masking coverage, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
+- `framework-core`: 69 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings).
+- `framework-spring-boot-starter`: 65 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
 - `examples/demo-app`: 7 integration tests (real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, JWT-enabled scenario).
 
 ## 8. License

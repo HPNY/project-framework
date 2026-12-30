@@ -15,6 +15,9 @@ project-framework
 │       ├── IdCardUtils                # 身份证 + 港澳台居民居住证：校验、解析、转换、脱敏
 │       ├── PassportUtils              # 护照号格式校验与脱敏（P2 预留，非核验）
 │       ├── MaskingUtils               # 通用"保留首尾、隐藏中间"脱敏基元
+│       ├── BeanMapUtils               # Bean ↔ Map 互转（含明确的类型转换规则）
+│       ├── FileUtils                  # 字节/文本文件读写 + Base64 编解码
+│       ├── RandomStringUtils          # 基于 SecureRandom 的安全随机串
 │       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3、常量时间比较
 │       └── AesGcmUtils                # AES-GCM 认证加密（随机 IV）
 ├── framework-spring-boot-starter      # 自动装配的 Spring Boot Starter
@@ -22,6 +25,8 @@ project-framework
 │       ├── autoconfigure              # 自动装配入口
 │       ├── web                        # 统一响应、分页、异常处理、CORS
 │       ├── logging                    # @ApiLog、脱敏、TraceId、访问日志切面
+│       ├── validation                 # @InArray、@IdCardValid 声明式校验
+│       ├── jackson                    # @Masked 响应字段脱敏
 │       ├── security                   # JwtService 与配置
 │       ├── redis                      # RedisUtils
 │       └── lock                       # @RequestLock / @RequestKeyParam / Lua 释放
@@ -29,7 +34,8 @@ project-framework
 ├── scripts/new-project.ps1            # 生成独立新项目
 ├── docs
 │   ├── ARCHITECTURE.md                # 架构、请求流程、扩展点与限制
-│   └── SECURITY.md                    # 安全措施、默认值与业务侧责任
+│   ├── SECURITY.md                    # 安全措施、默认值与业务侧责任
+│   └── ROADMAP.md                     # 尚未完成的 P1/P2 改进项
 └── pom.xml
 ```
 
@@ -127,6 +133,9 @@ cd ..\order-service
 | `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析，非法日期（如 `2024-02-30`）抛 `DateTimeParseException` 而不是静默纠正；空白输入返回 `null` |
 | `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；空白处理感知 Unicode（全角空格 U+3000 与不换行空格 U+00A0 一并去除）并统一大写；支持 81/82/83 港澳台居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常 |
 | `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
+| `BeanMapUtils` | Bean ↔ `Map<String,Object>` 互转 | 基于 JDK 自带 `Introspector`，遵守 JavaBeans 语义（只处理可读属性，不碰静态/transient/计算属性）；`beanToMap(bean, true)` 可保留 null；`mapToBean` 支持数字与 `String` 互转，**类型不兼容时抛异常而不是静默丢数据** |
+| `FileUtils` | 字节/文本文件读写、Base64 编解码、可读大小 | 基于 `Files` 与 `java.util.Base64`，**不用** `sun.misc.BASE64Encoder`（JDK 9 起已移除，JDK 17 无法编译）；写入时自动创建父目录 |
+| `RandomStringUtils` | 安全随机串：`alphanumeric` / `numeric` / `letters` | 用 `SecureRandom` 而非 `java.util.Random`（后者可预测，用于验证码或令牌等同于没有随机性）；javadoc 明确说明不要用它生成密钥 |
 | `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | P2 预留：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
 | `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较，均同时提供 `String` 与 `byte[]` 重载 | 固定 UTF-8；不提供 MD5；`byte[]` 重载可对二进制直接摘要，无需绕经字符串（绕经会在非法 UTF-8 上被静默替换成 U+FFFD）；null 入参统一抛 `NullPointerException`；SM3 仅作为摘要原语，不当作带密钥签名 |
 | `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 每次加密使用随机 12 字节 IV 并带 128 位认证标签；密钥完全由调用方管理，框架不提供任何默认密钥 |
@@ -147,6 +156,9 @@ cd ..\order-service
 | `security` | `JwtService`、`JwtProperties`、`JwtTokenException` | 配置注入的 HS256 JWT 签发/校验；强制校验签发者、受众、算法、过期与必备声明 |
 | `redis` | `RedisUtils` | 精简后的 Redis 常用操作封装与 Jackson JSON 对象读写 |
 | `lock` | `@RequestLock`、`@RequestKeyParam`、`RequestLockAspect` | Redis SET NX 原子加锁 + Lua 比对锁值释放；参数/嵌套字段生成 key |
+| `validation` | `@InArray` | 限定取值必须落在给定集合；`ignoreCase` 与 `allowBlank` 可配，`allowBlank=false` 时 null 与空白都会被拒绝 |
+| `validation` | `@IdCardValid` | 声明式证件号校验，委托给 `IdCardUtils`，规则不会两处漂移 |
+| `jackson` | `@Masked` + `MaskType` | 在 **API 响应**中脱敏字段（`ALL` / `MOBILE` / `ID_CARD`）；不修改原对象的值，同一实体仍可用于持久化 |
 
 ## 5. 核心用法
 
@@ -321,14 +333,16 @@ framework:
 
 上线前必读安全事项见 [docs/SECURITY.zh-CN.md](docs/SECURITY.zh-CN.md)（英文版：[SECURITY.md](docs/SECURITY.md)）。
 
+尚未完成的改进项与优先级见 [docs/ROADMAP.zh-CN.md](docs/ROADMAP.zh-CN.md)。
+
 ## 7. 测试
 
 ```powershell
 .\mvnw.cmd test
 ```
 
-- `framework-core`：46 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测等）。
-- `framework-spring-boot-starter`：47 个测试（分页、统一异常含 406/413/503、自动装配条件、脱敏键覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
+- `framework-core`：69 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串等）。
+- `framework-spring-boot-starter`：65 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 
