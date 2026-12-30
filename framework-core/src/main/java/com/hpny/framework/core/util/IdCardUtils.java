@@ -11,11 +11,23 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 中国大陆居民身份证号码工具（18 位与历史 15 位）。
+ * 中国居民身份证号码工具（18 位与历史 15 位），并覆盖同结构的港澳台居民居住证。
  *
  * <p>来源：peritoneal、Hemodialysis 中的 {@code IdCardUtil}。保留校验、解析、
  * 15/18 位转换与脱敏能力；移除随机生成身份证（原实现使用非安全随机数、
  * 可能生成虚假身份信息）以及不完整的地区名称映射。</p>
+ *
+ * <p>支持范围：
+ * <ul>
+ *   <li>居民身份证：18 位（现行）与 15 位（历史）；</li>
+ *   <li>港澳台居民居住证：18 位，地址码分别为 81（香港）、82（澳门）、83（台湾）。
+ *       它与居民身份证共用同一套 GB 11643 结构、同一套 MOD 11-2 校验算法，
+ *       且同样内嵌出生日期与性别位，因此天然适用，不需要额外的分支逻辑。</li>
+ * </ul>
+ *
+ * <p>护照、通行证等"无校验位、无内嵌生日与性别"的证件<b>不属于</b>本类的
+ * "结构化证件"范围——它们的结构不同，需要独立的工具类（见 {@link PassportUtils}）。
+ * 边界应画在"有没有内嵌结构与校验位"上，而不是画在"是不是证件"上。</p>
  */
 public final class IdCardUtils {
 
@@ -25,6 +37,10 @@ public final class IdCardUtils {
     private static final char[] CHECK_CODES = {'1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'};
     private static final DateTimeFormatter BIRTH_FORMATTER =
             DateTimeFormatter.ofPattern("uuuuMMdd").withResolverStyle(ResolverStyle.STRICT);
+    /**
+     * 行政区划码前两位。除 31 个省级区划外，还包含港澳台居民居住证的
+     * 81（香港）、82（澳门）、83（台湾），以及预留未实际发号的 71（台湾省）。
+     */
     private static final Set<String> PROVINCE_CODES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "11", "12", "13", "14", "15",
             "21", "22", "23",
@@ -32,7 +48,7 @@ public final class IdCardUtils {
             "41", "42", "43", "44", "45", "46",
             "50", "51", "52", "53", "54",
             "61", "62", "63", "64", "65",
-            "71", "81", "82"
+            "71", "81", "82", "83"
     )));
 
     private IdCardUtils() {
@@ -116,20 +132,20 @@ public final class IdCardUtils {
     }
 
     /**
-     * 身份证号脱敏：保留前 6 位与后 4 位，例如 {@code 110105********002X}。
+     * 身份证号脱敏：保留前 6 位与后 4 位，例如 {@code 110105********002X}；
+     * 港澳台居民居住证同理，例如 {@code 810000********0021}。
      *
      * <p>本方法只服务于身份证号本身：入参必须是合法的 15 位或 18 位号码，其他位数
      * 或校验不通过的输入一律抛 {@link IllegalArgumentException}，不做"尽力而为"的
      * 部分掩码——避免调用方把未脱敏的原文误当成已脱敏结果写进日志或响应。</p>
      *
+     * <p>"保留首尾、隐藏中间"的具体动作由 {@link MaskingUtils} 提供，
+     * 其他证件类型应复用同一实现，不要各写一遍。</p>
+     *
      * @throws IllegalArgumentException 入参为 null、位数不是 15/18，或不是合法身份证号
      */
     public static String mask(String idCard) {
-        String normalized = requireValid(idCard);
-        int length = normalized.length();
-        return normalized.substring(0, 6)
-                + repeat('*', length - 10)
-                + normalized.substring(length - 4);
+        return MaskingUtils.maskHeadTail(requireValid(idCard));
     }
 
     private static boolean isValid18(String idCard) {
@@ -192,9 +208,4 @@ public final class IdCardUtils {
         return normalized.length() == LENGTH_15 ? convert15To18(normalized) : normalized;
     }
 
-    private static String repeat(char ch, int count) {
-        char[] chars = new char[count];
-        Arrays.fill(chars, ch);
-        return new String(chars);
-    }
 }

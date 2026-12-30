@@ -14,6 +14,10 @@ class IdCardUtilsTest {
     /** 公开文档中常用的示例号码，仅用于算法测试。 */
     private static final String SAMPLE_18 = "11010519491231002X";
     private static final String SAMPLE_15 = "110105491231002";
+    /** 港澳台居民居住证：与居民身份证同结构，地址码 81/82/83。81 与 83 为公安局公布样式号码。 */
+    private static final String SAMPLE_HK = "810000199408230021";
+    private static final String SAMPLE_MO = "820000199408230023";
+    private static final String SAMPLE_TW = "830000199201300022";
 
     @Test
     void validatesAndParses18DigitIdCard() {
@@ -66,5 +70,33 @@ class IdCardUtilsTest {
         assertThrows(IllegalArgumentException.class, () -> IdCardUtils.mask("1101051949123100X"));
         assertThrows(IllegalArgumentException.class, () -> IdCardUtils.mask("110105194912310020"));
         assertThrows(IllegalArgumentException.class, () -> IdCardUtils.mask("99010519491231002X"));
+    }
+
+    @Test
+    void supportsHongKongMacauTaiwanResidencePermits() {
+        // 港澳台居民居住证与居民身份证共用 GB 11643 结构、MOD 11-2 校验位，
+        // 并同样内嵌出生日期与性别位，因此不需要额外分支即可支持。
+        assertTrue(IdCardUtils.isValid(SAMPLE_HK));
+        assertTrue(IdCardUtils.isValid(SAMPLE_MO));
+        assertTrue(IdCardUtils.isValid(SAMPLE_TW));
+
+        assertEquals(LocalDate.of(1994, 8, 23), IdCardUtils.getBirthDate(SAMPLE_HK));
+        assertEquals(LocalDate.of(1992, 1, 30), IdCardUtils.getBirthDate(SAMPLE_TW));
+        assertEquals(0, IdCardUtils.getGenderCode(SAMPLE_HK), "第 17 位为偶数即女性");
+        assertEquals("女", IdCardUtils.getGender(SAMPLE_TW));
+
+        // 脱敏规则与身份证完全一致：前 6 后 4
+        assertEquals("810000********0021", IdCardUtils.mask(SAMPLE_HK));
+        assertEquals("820000********0023", IdCardUtils.mask(SAMPLE_MO));
+        assertEquals("830000********0022", IdCardUtils.mask(SAMPLE_TW));
+    }
+
+    @Test
+    void rejectsDocumentsOutsideItsStructuredIdScope() {
+        // 边界声明：护照/通行证没有校验位与内嵌生日，不属于本类范围，必须拒绝，
+        // 否则调用方会以为拿到了一个"已校验"的结果。
+        assertFalse(IdCardUtils.isValid("E12345678"));
+        assertFalse(IdCardUtils.isValid("H1234567890"));
+        assertFalse(IdCardUtils.isValid("M123456789"));
     }
 }
