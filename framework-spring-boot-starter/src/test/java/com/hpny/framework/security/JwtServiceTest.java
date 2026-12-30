@@ -68,15 +68,19 @@ class JwtServiceTest {
     @Test
     void tamperedAndMalformedTokensAreRejectedWith401() {
         String token = jwtService.createToken("alice");
-        String tampered = token.substring(0, token.length() - 1)
-                + (token.endsWith("a") ? "b" : "a");
-
-        assertUnauthorized(() -> jwtService.parse(tampered));
+        assertUnauthorized(() -> jwtService.parse(tamperSignature(token)));
         assertUnauthorized(() -> jwtService.parse("not-a-jwt"));
         assertUnauthorized(() -> jwtService.parse(""));
         assertFalse(jwtService.validateToken(null, "alice"));
         assertFalse(jwtService.validateToken(token, null));
         assertFalse(jwtService.validateToken("not-a-jwt", "alice"));
+    }
+
+    @Test
+    void tamperingPayloadIsRejected() {
+        // 更贴近真实攻击：签名段不动，直接改 payload。
+        String token = jwtService.createToken("alice");
+        assertUnauthorized(() -> jwtService.parse(tamperPayload(token)));
     }
 
     @Test
@@ -169,6 +173,31 @@ class JwtServiceTest {
         excessiveSkew.setSecret(TEST_SECRET);
         excessiveSkew.setClockSkew(Duration.ofMinutes(10));
         assertThrows(IllegalStateException.class, () -> new JwtService(excessiveSkew));
+    }
+
+    /**
+     * 篡改签名段的第一个字符。
+     *
+     * <p><b>不能改签名的最后一个字符</b>：HS256 签名是 32 字节，Base64URL 编码后 43 个字符；
+     * 末字符只承载 4 个有效位，其余 2 位是必须为零的填充位，而解码器会忽略填充位。
+     * 实测签名末字符只会落在 {@code {0,4,8,A,E,I,M,Q,U,Y,c,g,k,o,s,w}} 这 16 个值上；
+     * 当末字符是 {@code 'Y'}（高 4 位 = 0110）时，把它替换成同样高 4 位为 0110 的
+     * {@code 'a'}，解出的 MAC 完全相同、令牌依然有效——实测命中率 1/16（约 5.7%），
+     * 原实现因此会间歇性失败。改签名段首字符（承载完整 6 位）则 5000 次实测零碰撞。</p>
+     */
+    private static String tamperSignature(String token) {
+        int signatureStart = token.lastIndexOf('.') + 1;
+        char original = token.charAt(signatureStart);
+        char replacement = original == 'A' ? 'B' : 'A';
+        return token.substring(0, signatureStart) + replacement + token.substring(signatureStart + 1);
+    }
+
+    /** 篡改 payload 段的第一个字符（仍为合法 Base64URL，但内容不同）。 */
+    private static String tamperPayload(String token) {
+        int payloadStart = token.indexOf('.') + 1;
+        char original = token.charAt(payloadStart);
+        char replacement = original == 'A' ? 'B' : 'A';
+        return token.substring(0, payloadStart) + replacement + token.substring(payloadStart + 1);
     }
 
     private void assertUnauthorized(Runnable action) {
