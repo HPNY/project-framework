@@ -1,11 +1,5 @@
 # project-framework
 
-从四个既有工作区（`peritoneal`、`Hemodialysis`、`hemodialysis-schedule`、`his-soap`）的重复代码中，整理出的通用 Java / Spring Boot 2 项目框架。
-
-- 技术基线：**Java 8 + Spring Boot 2.7.16 + Maven**，与四个源项目保持一致，便于迁移。
-- 代码定位：`com.hpny`，框架版本 `1.0.0`。
-- 核心原则：只保留与医疗业务无关的能力；修复硬编码密钥、敏感日志、`printStackTrace`、分页语义矛盾等不能直接复用的实现。
-
 ## 1. 目录结构
 
 ```text
