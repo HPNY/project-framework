@@ -116,17 +116,20 @@ Candidates:
 
 - `framework-spring-boot-starter` makes `spring-boot-starter-web`, `-validation`, `-aop` and `-data-redis` **mandatory** transitive dependencies, so non-web and Redis-free applications pull them in anyway. Marking them `optional` needs an impact assessment for existing consumers.
 
-## Next up (pending confirmation)
+## Shipped this round
 
-These are small, zero-new-dependency and low-risk. APIs as proposed:
+The five low-risk utilities from the external review are implemented and covered by tests:
 
-| Class | Module | Proposed API |
+| Class | Module | API |
 | --- | --- | --- |
 | `IOUtils` | core | `copy(InputStream, OutputStream)`, `copy(InputStream, OutputStream, long limit)`, `readBytes(InputStream)`, `readBytes(InputStream, int maxBytes)`, `readText(InputStream)`, `closeQuietly(Closeable)` |
 | `ResourceUtils` | core | `readBytes(String classpath)`, `readText(String classpath)`, `exists(String classpath)`, `toUri(String classpath)` |
 | `SystemUtils` | core | `pid()`, `javaVersion()`, `jvmName()`, `osName()`, `availableProcessors()`, `usedHeapBytes()`, `maxHeapBytes()`, `uptimeMillis()`, `localIp()` |
 | `JsonUtils` | starter | `toJson(Object)`, `fromJson(String, Class<T>)`, `fromJsonToList(String, Class<T>)`, `convert(Object, Class<T>)` — backed by the injected `ObjectMapper` |
 | `ValidationUtils` | starter | `validate(Object)`, `validate(Object, Class<?>... groups)`, `violations(Object)` — throws `BusinessException` carrying the formatted violations |
+
+Both starter additions are registered in the auto-configuration as **required** collaborators
+(fail fast when missing), which is deliberately the pattern the deferred P1 item wants to move to.
 
 ## Shipped recently
 
@@ -144,6 +147,9 @@ These are small, zero-new-dependency and low-risk. APIs as proposed:
 | Declarative validation | `@InArray` / `@IdCardValid` |
 | Response masking | `@Masked` + `MaskType` |
 | `BeanMapUtils` performance fix | `ClassValue` cache, 2065× → 2.7× |
+| Stream IO, classpath resources, system info | `IOUtils` / `ResourceUtils` / `SystemUtils` |
+| Unified JSON entry point | `JsonUtils` (the injected `ObjectMapper`) |
+| Programmatic validation | `ValidationUtils` (group support) |
 
 ## Version upgrade note
 

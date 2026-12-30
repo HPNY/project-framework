@@ -42,8 +42,12 @@ The entry point is `FrameworkAutoConfiguration`, annotated with `@AutoConfigurat
 | `JwtService` | `framework.jwt.enabled=true`; no bean of the same type |
 | `RedisUtils` | `StringRedisTemplate` and `ObjectMapper` present |
 | `RequestLockAspect` | `StringRedisTemplate` present; AspectJ available |
+| `JsonUtils` | An `ObjectMapper` is present — a **required** dependency, so a missing one fails fast |
+| `ValidationUtils` | A `Validator` is present — a **required** dependency, so a missing one fails fast |
 
 Auto-configuration runs after `RedisAutoConfiguration` and `JacksonAutoConfiguration` so it can reuse the `StringRedisTemplate` and `ObjectMapper` created by Spring Boot. A consumer project can declare a bean of the same type to override the default implementation.
+
+> Note on style: older beans here use `@ConditionalOnBean` and therefore degrade silently, while `JsonUtils` and `ValidationUtils` take their collaborator as a required parameter and fail fast. Unifying them is a tracked P1 item — see [ROADMAP.md](ROADMAP.md).
 
 ## 4. Request pipeline
 

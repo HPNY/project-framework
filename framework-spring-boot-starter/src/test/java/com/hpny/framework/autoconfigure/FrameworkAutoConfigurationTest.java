@@ -1,5 +1,8 @@
 package com.hpny.framework.autoconfigure;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import com.hpny.framework.logging.FrameworkLogProperties;
 import com.hpny.framework.logging.TraceIdFilter;
 import org.junit.jupiter.api.Test;
@@ -13,8 +16,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class FrameworkAutoConfigurationTest {
 
+    /**
+     * 提供一个 {@link ObjectMapper}：真实应用里它由 {@code spring-boot-starter-web} 带来的
+     * Jackson 自动配置提供，而 {@link JsonUtils} 现在是必需依赖（缺失即快速失败）。
+     * 这里显式提供，避免测试上下文与真实环境产生偏差。
+     */
+    /** 与 {@link ObjectMapper} 同理：真实应用里由 spring-boot-starter-validation 提供。 */
+    private static final Validator VALIDATOR =
+            Validation.buildDefaultValidatorFactory().getValidator();
+
     private final WebApplicationContextRunner runner = new WebApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(FrameworkAutoConfiguration.class));
+            .withConfiguration(AutoConfigurations.of(FrameworkAutoConfiguration.class))
+            .withBean(ObjectMapper.class, ObjectMapper::new)
+            .withBean(Validator.class, () -> VALIDATOR);
 
     @Test
     void registersTraceIdFilterByDefault() {

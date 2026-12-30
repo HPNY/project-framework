@@ -42,8 +42,12 @@ examples/demo-app（或脚本生成的新业务服务）
 | `JwtService` | `framework.jwt.enabled=true`；不存在同类型 Bean |
 | `RedisUtils` | 存在 `StringRedisTemplate`、`ObjectMapper` |
 | `RequestLockAspect` | 存在 `StringRedisTemplate`；AspectJ 可用 |
+| `JsonUtils` | 存在 `ObjectMapper`——**必需依赖**，缺失时快速失败 |
+| `ValidationUtils` | 存在 `Validator`——**必需依赖**，缺失时快速失败 |
 
 自动装配排在 `RedisAutoConfiguration` 和 `JacksonAutoConfiguration` 之后，确保可以复用 Boot 创建的 `StringRedisTemplate` 与 `ObjectMapper`。业务项目可以声明同类型 Bean 覆盖默认实现。
+
+> 写法说明：较早的 Bean 使用 `@ConditionalOnBean`，因此会静默降级；而 `JsonUtils` 与 `ValidationUtils` 把协作者作为必需参数，缺失时快速失败。统一两者是一个已记录的 P1 待办，见 [ROADMAP.zh-CN.md](ROADMAP.zh-CN.md)。
 
 ## 4. 请求处理链路
 

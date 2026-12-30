@@ -18,6 +18,9 @@ project-framework
 │       ├── BeanMapUtils               # Bean ↔ Map conversion with explicit coercion rules
 │       ├── FileUtils                  # Byte/text file IO plus Base64 codec
 │       ├── RandomStringUtils          # SecureRandom-based random strings (codes, nonces)
+│       ├── IOUtils                    # Stream copy, length-limited read, quiet close
+│       ├── ResourceUtils              # Read classpath resources
+│       ├── SystemUtils                # PID, JVM/OS info, heap, uptime, local IP
 │       ├── HashUtils                  # SHA-256/512, HMAC-SHA256, SM3, constant-time compare
 │       └── AesGcmUtils                # AES-GCM authenticated encryption (random IV)
 ├── framework-spring-boot-starter      # Auto-configured Spring Boot starter
@@ -25,7 +28,8 @@ project-framework
 │       ├── autoconfigure              # Auto-configuration entry point
 │       ├── web                        # Unified response, pagination, exceptions, CORS
 │       ├── logging                    # @ApiLog, masking, TraceId, access-log aspect
-│       ├── validation                 # @InArray, @IdCardValid declarative constraints
+│       ├── json                       # JsonUtils (the injected ObjectMapper, one entry point)
+│       ├── validation                 # @InArray, @IdCardValid + ValidationUtils
 │       ├── jackson                    # @Masked response-field masking
 │       ├── security                   # JwtService and its properties
 │       ├── redis                      # RedisUtils
@@ -136,6 +140,9 @@ The script:
 | `BeanMapUtils` | Bean ↔ `Map<String,Object>` conversion | Built on the JDK `Introspector`, so it follows JavaBeans semantics (readable properties only — no static, transient or computed fields); `beanToMap(bean, true)` keeps nulls; `mapToBean` coerces between numbers and `String` and **throws on incompatible types instead of silently dropping data** |
 | `FileUtils` | Byte/text file IO, Base64 codec, human-readable size | Built on `Files` and `java.util.Base64` — **not** `sun.misc.BASE64Encoder`, which was removed in JDK 9 and will not compile on 17; writes create parent directories automatically |
 | `RandomStringUtils` | Secure random strings: `alphanumeric` / `numeric` / `letters` | Uses `SecureRandom`, not `java.util.Random` (predictable, so useless for verification codes or tokens); documented as **not** a key generator |
+| `IOUtils` | Stream copy (with or without a byte limit), `readBytes` (with or without a cap), `readText`, `closeQuietly` | Streams are **never closed by the utilities** — the caller owns them; the length-limited read is an anti-OOM guard that fails fast with the limit in the message |
+| `ResourceUtils` | Read classpath resources: `readBytes` / `readText` / `exists` / `toUri` / `openStream` | Resolution order is context ClassLoader → own ClassLoader → system, so it works in plain apps, Spring Boot fat jars and nested loaders alike; leading slashes are accepted |
+| `SystemUtils` | `pid`, `javaVersion`, `jvmName`, `osName`, `osArch`, `availableProcessors`, heap figures, `uptimeMillis`, `startedAt`, `localIp` | `localIp` falls back to scanning network interfaces when `getLocalHost` fails (common in containers) and returns `Optional.empty()` rather than throwing |
 | `PassportUtils` | Passport number format check and masking (`isValid`/`normalize`/`mask`) | P2 placeholder: a passport number has no check digit and embeds no birth date or gender, so this **can only check format and character set, never authenticity**; delete the class if you do not need it |
 | `HashUtils` | SHA-256, SHA-512, HMAC-SHA256, SM3 and constant-time comparison, each with `String` and `byte[]` overloads | Fixed UTF-8; no MD5; `byte[]` overloads digest binary data directly instead of round-tripping through a String (which silently replaces invalid UTF-8 with U+FFFD); null arguments always throw `NullPointerException`; SM3 is a digest primitive, not a keyed signature |
 | `AesGcmUtils` | AES-128/192/256-GCM, Base64 helpers, random key generation | A fresh random 12-byte IV and a 128-bit auth tag per encryption; the key is managed entirely by the caller and the framework ships no default key |
@@ -158,6 +165,8 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | `lock` | `@RequestLock`, `@RequestKeyParam`, `RequestLockAspect` | Redis `SET NX` locking with Lua compare-and-delete release; lock keys are derived from annotated parameters or nested fields |
 | `validation` | `@InArray` | Restricts a value to a fixed set; `ignoreCase` and `allowBlank` are configurable, and `allowBlank=false` rejects `null` and blanks too |
 | `validation` | `@IdCardValid` | Declarative ID/residence-permit validation; delegates to `IdCardUtils`, so the rules never drift apart |
+| `validation` | `ValidationUtils` | Programmatic validation with **group support**; `validate` throws `BusinessException` carrying the same `field: message` format as `GlobalExceptionHandler`, and `violations` returns the raw set for custom handling |
+| `json` | `JsonUtils` | Single entry point for JSON; injects the container's **one** `ObjectMapper`, so it is byte-for-byte consistent with `RedisUtils` and cannot drift into a different date/null/unknown-field policy |
 | `jackson` | `@Masked` + `MaskType` | Masks a field **in the API response** (`ALL` / `MOBILE` / `ID_CARD`); the value is never mutated, so the same entity can still be persisted |
 
 ## 5. Usage
@@ -341,8 +350,8 @@ For remaining improvements and their priority, see [docs/ROADMAP.md](docs/ROADMA
 ./mvnw test
 ```
 
-- `framework-core`: 69 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings).
-- `framework-spring-boot-starter`: 65 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
+- `framework-core`: 95 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings, stream IO and length guards, classpath resources, runtime/system info).
+- `framework-spring-boot-starter`: 80 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
 - `examples/demo-app`: 7 integration tests (real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, JWT-enabled scenario).
 
 ## 8. License

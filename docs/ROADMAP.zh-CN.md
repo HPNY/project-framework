@@ -115,17 +115,19 @@
 
 - `framework-spring-boot-starter` 把 `spring-boot-starter-web`、`-validation`、`-aop`、`-data-redis` 都作为**强制**传递依赖，非 Web / 无 Redis 的应用会被一并拖入。改为 `optional` 需要评估对现有使用方的影响。
 
-## 下一步（待确认）
+## 本轮已完成
 
-以下都是零新依赖、低风险的小改动。拟定 API：
+外部评审中五项低风险工具已实现并补齐测试：
 
-| 类 | 模块 | 拟定 API |
+| 类 | 模块 | API |
 | --- | --- | --- |
 | `IOUtils` | core | `copy(InputStream, OutputStream)`、`copy(InputStream, OutputStream, long limit)`、`readBytes(InputStream)`、`readBytes(InputStream, int maxBytes)`、`readText(InputStream)`、`closeQuietly(Closeable)` |
 | `ResourceUtils` | core | `readBytes(String classpath)`、`readText(String classpath)`、`exists(String classpath)`、`toUri(String classpath)` |
 | `SystemUtils` | core | `pid()`、`javaVersion()`、`jvmName()`、`osName()`、`availableProcessors()`、`usedHeapBytes()`、`maxHeapBytes()`、`uptimeMillis()`、`localIp()` |
 | `JsonUtils` | starter | `toJson(Object)`、`fromJson(String, Class<T>)`、`fromJsonToList(String, Class<T>)`、`convert(Object, Class<T>)`——复用注入的 `ObjectMapper` |
 | `ValidationUtils` | starter | `validate(Object)`、`validate(Object, Class<?>... groups)`、`violations(Object)`——抛携带已格式化校验信息的 `BusinessException` |
+
+两个 starter 新增项在自动装配里都作为**必需**协作者注册（缺失时快速失败），这正是被延后的那个 P1 项想迁移到的写法。
 
 ## 已完成（近期）
 
@@ -143,6 +145,9 @@
 | 声明式校验 | `@InArray` / `@IdCardValid` |
 | 响应脱敏 | `@Masked` + `MaskType` |
 | `BeanMapUtils` 性能修复 | `ClassValue` 缓存，2065× → 2.7× |
+| 流 IO、classpath 资源、系统信息 | `IOUtils` / `ResourceUtils` / `SystemUtils` |
+| 统一 JSON 入口 | `JsonUtils`（复用注入的 `ObjectMapper`） |
+| 编程式校验 | `ValidationUtils`（支持分组） |
 
 ## 版本升级提示
 

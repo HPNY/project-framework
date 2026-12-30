@@ -1,6 +1,7 @@
 package com.hpny.framework.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hpny.framework.json.JsonUtils;
 import com.hpny.framework.logging.ApiLogAspect;
 import com.hpny.framework.logging.FrameworkLogProperties;
 import com.hpny.framework.logging.LogSanitizer;
@@ -11,6 +12,7 @@ import com.hpny.framework.security.JwtProperties;
 import com.hpny.framework.security.JwtService;
 import com.hpny.framework.web.CorsConfig;
 import com.hpny.framework.web.FrameworkWebProperties;
+import com.hpny.framework.validation.ValidationUtils;
 import com.hpny.framework.web.GlobalExceptionHandler;
 import org.aspectj.lang.annotation.Aspect;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -26,6 +28,8 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.StringRedisTemplate;
+
+import jakarta.validation.Validator;
 
 /**
  * 框架自动装配入口，通过
@@ -88,6 +92,30 @@ public class FrameworkAutoConfiguration {
     @ConditionalOnMissingBean
     public ApiLogAspect apiLogAspect(LogSanitizer sanitizer, FrameworkLogProperties properties) {
         return new ApiLogAspect(sanitizer, properties);
+    }
+
+    /**
+     * 统一 JSON 工具。直接注入容器里唯一的 {@code ObjectMapper}，因此与
+     * {@link RedisUtils} 使用完全相同的序列化配置。
+     *
+     * <p>这里刻意<b>不用</b> {@code @ConditionalOnBean}：它与 {@link RedisUtils} 的
+     * 注入是必需依赖，缺失时应快速失败而不是让能力静默消失。</p>
+     */
+    @Bean
+    @ConditionalOnClass(ObjectMapper.class)
+    @ConditionalOnMissingBean
+    public JsonUtils jsonUtils(ObjectMapper objectMapper) {
+        return new JsonUtils(objectMapper);
+    }
+
+    /**
+     * 编程式校验工具，支持分组校验与 Service 层手动校验。
+     */
+    @Bean
+    @ConditionalOnClass(Validator.class)
+    @ConditionalOnMissingBean
+    public ValidationUtils validationUtils(Validator validator) {
+        return new ValidationUtils(validator);
     }
 
     @Bean
