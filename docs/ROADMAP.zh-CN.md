@@ -34,11 +34,11 @@
 | 自建 `CollectionUtils` | **不做** | `Collection.isEmpty()` 配合 Stream API 已覆盖分组、交并差。理由同上。 |
 | `BeanUtils.copyProperties` | **明确劝阻** | 反射拷贝性能差、字段名/类型不匹配时静默跳过、且是浅拷贝。改为在文档里引导：字段少手写 setter，字段多上 MapStruct。 |
 | `BeanMapUtils` 性能边界 | **已做** | 实测并修复，见下。 |
-| `IOUtils`（流拷贝、限长读取、静默关闭） | **下一步实施** | 纯 Java、零依赖，且是真实缺口（限长读取是防 OOM 的护栏）。 |
-| `ResourceUtils`（读 classpath 资源） | **下一步实施** | 纯 Java、零依赖，与 `IOUtils` 配套。 |
-| `SystemUtils`（PID、JVM、CPU、堆、本机 IP） | **下一步实施** | 纯 Java、零依赖，诊断与健康检查有用。 |
-| `JsonUtils`（统一 `ObjectMapper`） | **下一步实施** | starter 侧。必须复用与 `RedisUtils` **同一个注入的 `ObjectMapper`**，否则缓存数据的写入与读取可能用不同的序列化配置。 |
-| `ValidationUtils`（手动校验 → `BusinessException`） | **下一步实施** | starter 侧。补充分组校验与编程式校验，并把 `ConstraintViolation` 转成统一错误信封。 |
+| `IOUtils`（流拷贝、限长读取、静默关闭） | **已完成** | 纯 Java、零依赖，且是真实缺口（限长读取是防 OOM 的护栏）。 |
+| `ResourceUtils`（读 classpath 资源） | **已完成** | 纯 Java、零依赖，与 `IOUtils` 配套。 |
+| `SystemUtils`（PID、JVM、CPU、堆、本机 IP） | **已完成** | 纯 Java、零依赖，诊断与健康检查有用。 |
+| `JsonUtils`（统一 `ObjectMapper`） | **已完成** | starter 侧。必须复用与 `RedisUtils` **同一个注入的 `ObjectMapper`**，否则缓存数据的写入与读取可能用不同的序列化配置。 |
+| `ValidationUtils`（手动校验 → `BusinessException`） | **已完成** | starter 侧。补充分组校验与编程式校验，并把 `ConstraintViolation` 转成统一错误信封。 |
 | `HttpUtils` | **已完成** | 决定：用 JDK `java.net.http.HttpClient`，零新依赖。已在 `framework-core` 实现，连接超时 3 秒 / 请求超时 10 秒、不跟随重定向、不自动重试，`sendWithRetry` 仅允许幂等方法。熔断与请求/响应脱敏不在此处——前者属于弹性库，后者属于 starter 的 `LogSanitizer`。 |
 | 在 `RedisUtils` 之上抽象 `CacheService` | **P2** | 架构级改动：接口边界、是否引入 Caffeine、与 `RedisUtils` 的关系。 |
 | `framework-test` 模块 | **P2** | 结构性新增：独立模块还是 test-jar，Testcontainers 是否作为可选依赖。 |

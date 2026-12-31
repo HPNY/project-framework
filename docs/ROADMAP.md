@@ -34,11 +34,11 @@ An external review proposed a batch of additions. Verdicts:
 | Write our own `CollectionUtils` | **Rejected** | `Collection.isEmpty()` plus the Stream API already covers grouping, union and difference. Same reasoning as above. |
 | `BeanUtils.copyProperties` | **Rejected as a recommendation** | Reflection-based copying is slow and fails silently on name/type mismatch, and it shallow-copies. Documented guidance instead: hand-written setters for few fields, MapStruct for many. |
 | `BeanMapUtils` performance note | **Done** | Measured and fixed — see below. |
-| `IOUtils` (stream copy, length-limited read, quiet close) | **Next up** | Pure Java, zero dependencies, and a genuine gap (length-limited read is an anti-OOM guard). |
-| `ResourceUtils` (read classpath resources) | **Next up** | Pure Java, zero dependencies, pairs with `IOUtils`. |
-| `SystemUtils` (PID, JVM, CPU, heap, local IP) | **Next up** | Pure Java, zero dependencies, useful for diagnostics and health endpoints. |
-| `JsonUtils` (unified `ObjectMapper`) | **Next up** | Starter side. Must reuse the **same injected `ObjectMapper`** as `RedisUtils`, otherwise cached payloads can be written and read with different serialization settings. |
-| `ValidationUtils` (manual validation → `BusinessException`) | **Next up** | Starter side. Adds group validation and programmatic validation, and turns `ConstraintViolation` into the unified error envelope. |
+| `IOUtils` (stream copy, length-limited read, quiet close) | **Done** | Pure Java, zero dependencies, and a genuine gap (length-limited read is an anti-OOM guard). |
+| `ResourceUtils` (read classpath resources) | **Done** | Pure Java, zero dependencies, pairs with `IOUtils`. |
+| `SystemUtils` (PID, JVM, CPU, heap, local IP) | **Done** | Pure Java, zero dependencies, useful for diagnostics and health endpoints. |
+| `JsonUtils` (unified `ObjectMapper`) | **Done** | Starter side. Must reuse the **same injected `ObjectMapper`** as `RedisUtils`, otherwise cached payloads can be written and read with different serialization settings. |
+| `ValidationUtils` (manual validation → `BusinessException`) | **Done** | Starter side. Adds group validation and programmatic validation, and turns `ConstraintViolation` into the unified error envelope. |
 | `HttpUtils` | **Done** | Decision was: JDK `java.net.http.HttpClient`, zero new dependencies. Implemented in `framework-core` with 3 s connect / 10 s request timeouts, no redirect following, no automatic retry; `sendWithRetry` is idempotent-only. No circuit breaker and no request/response masking here — those belong to a resilience library and to the starter's `LogSanitizer`. |
 | `CacheService` abstraction over `RedisUtils` | **P2** | Architectural: interface boundary, whether to add Caffeine, and how it relates to `RedisUtils`. |
 | `framework-test` module | **P2** | Structural: separate module or test-jar, and whether Testcontainers is an optional dependency. |
