@@ -128,10 +128,12 @@ cd ..\order-service
 
 The script:
 
-1. Generates a standalone POM from `examples/demo-app` (depending only on `framework-spring-boot-starter`).
+1. Generates a standalone POM from `examples/demo-app` (depending on `framework-spring-boot-starter`, `framework-test` in test scope, and pre-configured with MapStruct 1.6.3 and Lombok).
 2. Rewrites the package path, main class name and application name — `DemoApplication` becomes `OrderServiceApplication`.
 3. Copies the example endpoints, tests and the recommended `logback-spring.xml`.
 4. Produces a project that builds and tests out of the box; delete the example endpoints and tests to get a clean service.
+
+Generated projects come with **MapStruct 1.6.3 + Lombok** pre-configured: `@Mapper(componentModel = "spring")` and `@Data` / `@Getter` / `@Setter` compile with no extra steps. `EchoView` (Lombok-generated accessors) and `EchoMapper` (MapStruct) in `examples/demo-app` are the working sample; `EchoMapperIntegrationTest` verifies the generated mapper bean is injectable and never maps `password` / `token` into the response. `mapstruct-processor` is wired through `maven-compiler-plugin`'s `annotationProcessorPaths` in the order **lombok → lombok-mapstruct-binding → mapstruct-processor** (do not reorder — MapStruct must see Lombok's generated accessors). Once `annotationProcessorPaths` is configured, javac runs only the processors listed there, so any future annotation processor must be added to the list too. To drop MapStruct or Lombok, delete the matching POM dependencies, the `annotationProcessorPaths` block and the sample mapper.
 
 > To share the framework across a team or machines, publish `framework-spring-boot-starter` and `framework-core` to an internal Maven repository and point `<framework.version>` at the published version.
 
@@ -443,7 +445,7 @@ For remaining improvements and their priority, see [docs/ROADMAP.md](docs/ROADMA
 - `framework-core`: 111 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings, stream IO and length guards, classpath resources, runtime/system info, HTTP calls against a real local server).
 - `framework-spring-boot-starter`: 97 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, shared HTTP client bean and its override, TraceId, JWT issuing/validation and tamper detection, cache abstraction (TTL, load-once under concurrency, corrupt-JSON self-healing), Redis, CORS, distributed lock and lock-key generation).
 - `framework-test`: 6 tests (random secrets, issuing and cross-instance rejection in `JwtTestFactory`; annotation composition and container-bean registration of `@FrameworkRedisTest`).
-- `examples/demo-app`: 10 tests (2 `@FrameworkRedisTest` tests need Docker and are skipped when none is detected; the rest cover the real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, the JWT-enabled scenario and a `JwtTestFactory` example).
+- `examples/demo-app`: 11 tests (2 `@FrameworkRedisTest` tests need Docker and are skipped when none is detected; the rest cover the real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, the JWT-enabled scenario, a `JwtTestFactory` example and Lombok + MapStruct mapping).
 
 ## 8. License
 

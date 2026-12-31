@@ -16,14 +16,6 @@
 
 Current release target: the items below are for **3.1.0** (non-breaking) unless marked otherwise.
 
-## Needs a decision before work can start
-
-- [ ] **MapStruct integration**
-  - Decision needed: ship a sample module, or wire it into `scripts/new-project.ps1` so generated projects
-    start with it? Which version, and is it optional?
-  - Done means: a generated project compiles a `@Mapper` without extra steps, and the choice is recorded
-    in `docs/ARCHITECTURE.md`.
-
 ## Ready to implement (no decision needed)
 
 - [ ] **Basic data-type helpers**
@@ -161,11 +153,24 @@ Current release target: the items below are for **3.1.0** (non-breaking) unless 
   includes `framework-test`. The local commit had no Docker available, so the 2 Redis sample tests were
   skipped; the other tests and configuration-registration tests pass.
 
+### Mapping and Lombok — completed
+
+- [x] **MapStruct integration** — wired into the scaffold POM template `scripts/templates/pom.xml.tpl`
+  (with sample and test in `examples/demo-app`), no separate sample module. MapStruct is pinned to
+  `1.6.3` (the just-released `1.7.0` already shows regressions, so upgrades wait); Lombok uses the
+  Spring Boot BOM-managed `1.18.46`; `lombok-mapstruct-binding` `0.2.0`. `mapstruct` is a regular compile
+  dependency, `lombok` is `optional` and excluded from the executable jar by `spring-boot-maven-plugin`,
+  and `mapstruct-processor` lives only in `annotationProcessorPaths` in the order lombok →
+  lombok-mapstruct-binding → mapstruct-processor. Samples: `EchoView` (Lombok), `EchoMapper`
+  (`@Mapper(componentModel = "spring")`) and `EchoMapperIntegrationTest`. A freshly generated project was
+  verified to compile and test with no extra steps; see section 10 of `docs/ARCHITECTURE.md`.
+
 ## Version notes
 
 - **3.0.0** (released) contains the breaking `DateTimeUtils` contract change and the fail-fast
-  auto-configuration; everything in "Completed" except the "Cache abstraction" entry belongs to it.
-- **3.1.0** (planned) is for the open non-breaking items above plus the completed "Cache abstraction" and
-  "Test support" entries (merged after 3.0.0).
+  auto-configuration; everything in "Completed" except "Cache abstraction", "Test support" and
+  "Mapping and Lombok" belongs to it.
+- **3.1.0** (planned) is for the open non-breaking items above plus the completed "Cache abstraction",
+  "Test support" and "Mapping and Lombok" entries (merged after 3.0.0).
 - Moving to Spring Boot 4 stays a separate decision: only `LogSanitizer` and `RedisUtils` need Jackson 3
   adaptation; everything else uses `jakarta.*`, shared by 3 and 4.

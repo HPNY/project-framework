@@ -128,10 +128,12 @@ cd ..\order-service
 
 脚本会：
 
-1. 以 `examples/demo-app` 为模板生成独立 POM（只依赖 `framework-spring-boot-starter`）。
+1. 以 `examples/demo-app` 为模板生成独立 POM（依赖 `framework-spring-boot-starter`，测试依赖 `framework-test`，并预置 MapStruct 1.6.3 与 Lombok）。
 2. 重写包路径、启动类名、应用名；例如 `DemoApplication` 会变为 `OrderServiceApplication`。
 3. 复制示例接口、测试和推荐的 `logback-spring.xml`。
 4. 生成后可直接构建与运行测试；把示例接口与测试删除即可得到干净业务工程。
+
+生成的项目已预置 **MapStruct 1.6.3 + Lombok**：`@Mapper(componentModel = "spring")` 与 `@Data` / `@Getter` / `@Setter` 无需额外配置即可编译。`examples/demo-app` 中的 `EchoView`（Lombok 生成访问器）与 `EchoMapper`（MapStruct）就是现成示例，`EchoMapperIntegrationTest` 验证生成的 Mapper Bean 可注入且不会把 `password` / `token` 映射进响应。`mapstruct-processor` 通过 `maven-compiler-plugin` 的 `annotationProcessorPaths` 接入，顺序为 **lombok → lombok-mapstruct-binding → mapstruct-processor**（不能调换，否则 MapStruct 看不到 Lombok 生成的访问器）；配置了 `annotationProcessorPaths` 后 javac 只运行其中列出的处理器，后续新增其它注解处理器必须一并加入。不需要 MapStruct 或 Lombok 时，删除 POM 中对应依赖、`annotationProcessorPaths` 与示例 Mapper 即可。
 
 > 团队协作或换机器时，将 `framework-spring-boot-starter` 与 `framework-core` 发布到内部 Maven 仓库，并把 `<framework.version>` 指向发布版本即可。
 
@@ -440,7 +442,7 @@ framework:
 - `framework-core`：111 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息、针对真实本地服务的 HTTP 调用）。
 - `framework-spring-boot-starter`：97 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、TraceId、JWT 签发校验与篡改检测、缓存抽象（TTL、并发只加载一次、坏 JSON 自愈）、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `framework-test`：6 个测试（JWT 测试工厂的随机密钥、签发与跨实例拒绝校验；`@FrameworkRedisTest` 的注解组合与容器 Bean 注册）。
-- `examples/demo-app`：10 个测试（其中 `@FrameworkRedisTest` 的 2 个需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景与 `JwtTestFactory` 示例）。
+- `examples/demo-app`：11 个测试（其中 `@FrameworkRedisTest` 的 2 个需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景、`JwtTestFactory` 示例与 Lombok + MapStruct 映射）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 
 ## 8. 许可证

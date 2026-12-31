@@ -138,6 +138,8 @@ mvn spring-boot:run
 - 日志：在 Controller 方法或类上添加 `@ApiLog`；密码、令牌、身份证号等字段自动脱敏。
 - 异常：抛出 `BusinessException(ErrorCode)`，由全局异常处理统一转换。
 - Redis：注入 `RedisUtils`；方法防重提交使用 `@RequestLock` + `@RequestKeyParam`。
+- 映射：已预置 MapStruct 1.6.3（`@Mapper(componentModel = "spring")` 可直接编译）与 Lombok；`maven-compiler-plugin` 的 `annotationProcessorPaths` 顺序为 lombok、lombok-mapstruct-binding、mapstruct-processor，不要调换。示例见 `mapper.EchoMapper`。
+- 若不需要 MapStruct / Lombok，删除 pom.xml 中对应依赖、`annotationProcessorPaths` 配置与示例 mapper 即可；新增其它注解处理器时必须一并加入 `annotationProcessorPaths`。
 '@
 $readme = $readme.Replace('{{ARTIFACT_ID}}', $ArtifactId).Replace('{{PACKAGE_NAME}}', $PackageName)
 Write-Utf8File -Path (Join-Path $target "README.md") -Content $readme

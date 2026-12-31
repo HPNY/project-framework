@@ -150,3 +150,12 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 示例工程用 `@SpringBootTest` + MockMvc 验证自动装配、过滤器、切面、异常处理、JWT 开关的真实组合，并捕获日志断言未出现原始密码/令牌。
 - `framework-test` 提供 `@FrameworkRedisTest`（Testcontainers 真实 Redis，无 Docker 时自动跳过）与 `JwtTestFactory`（随机密钥的测试 JWT 工厂）；`examples/demo-app` 中的用例同时作为脚手架模板的测试样例。
 - 脚手架脚本通过生成 `order-service` 并运行其测试完成验证。
+
+## 10. 脚手架中的 MapStruct 与 Lombok
+
+- 只引入脚手架 POM 模板与 `examples/demo-app`，`framework-core` / `framework-spring-boot-starter` 不依赖它们；生成项目的业务映射用 MapStruct，`BeanUtils.copyProperties` 类助手仍是否决项。
+- 版本：MapStruct `1.6.3`（最新 `1.7.0` 刚发布且已有相对 1.6.3 的回归，待补丁版本后再升级）；Lombok 由 Spring Boot BOM 管理（3.5.16 为 `1.18.46`）；`lombok-mapstruct-binding` `0.2.0`。
+- 依赖：`org.mapstruct:mapstruct` 为普通 compile 依赖；`org.projectlombok:lombok` 标 `optional` 并由 `spring-boot-maven-plugin` 排除出可执行 jar；`mapstruct-processor` 只放在 `maven-compiler-plugin` 的 `annotationProcessorPaths` 中，不进入运行时类路径。
+- 处理器顺序必须为 **lombok → lombok-mapstruct-binding → mapstruct-processor**，否则 MapStruct 在编译期看不到 Lombok 生成的 getter/setter。配置 `annotationProcessorPaths` 后 javac 只运行其中列出的处理器，新增其它注解处理器必须一并加入。
+- 示例：`EchoView`（Lombok `@Getter` / `@Setter`）与 `EchoMapper`（`@Mapper(componentModel = "spring")`），`EchoMapperIntegrationTest` 验证生成的 Mapper Bean 可注入、映射正确且不包含 `password` / `token`。`@Builder` 等其它 Lombok 写法依赖同一个 binding，不在示例范围内。
+- 生成的脚手架项目不需要额外步骤即可编译 `@Mapper`；不需要 MapStruct / Lombok 的项目删除对应依赖、`annotationProcessorPaths` 与示例 Mapper 即可。

@@ -14,13 +14,6 @@
 
 当前发布目标：下列未勾选项默认进入 **3.1.0**（非破坏性），另有标注的除外。
 
-## 需先决策才能开工
-
-- [ ] **MapStruct 集成**
-  - 需决策：提供示例模块，还是接入 `scripts/new-project.ps1` 让生成的项目开箱即用？版本选哪个，
-    是否 `optional`？
-  - 完成标准：生成的项目不加额外步骤就能编译 `@Mapper`，且该选择已记录进 `docs/ARCHITECTURE.*`。
-
 ## 可直接实施（无需决策）
 
 - [ ] **基础数据类型辅助**
@@ -143,10 +136,22 @@
   `JwtProperties` / `JwtService`），`examples/demo-app` 中有示例，脚手架 POM 模板已加入
   `framework-test`。本地提交时无 Docker，2 个 Redis 示例测试自动跳过；其余测试与配置注册测试通过。
 
+### 映射与 Lombok —— 已完成
+
+- [x] **MapStruct 集成** —— 接入脚手架 POM 模板 `scripts/templates/pom.xml.tpl`（`examples/demo-app` 同步示例与
+  测试），不单设示例模块；MapStruct 固定 `1.6.3`（最新 `1.7.0` 刚发布且已有回归，暂缓），Lombok 用
+  Spring Boot BOM 管理的 `1.18.46`，`lombok-mapstruct-binding` `0.2.0`；`mapstruct` 为普通 compile 依赖，
+  `lombok` 标 `optional` 并由 `spring-boot-maven-plugin` 排除出可执行 jar，`mapstruct-processor` 只在
+  `annotationProcessorPaths` 中且顺序为 lombok → lombok-mapstruct-binding → mapstruct-processor。
+  示例 `EchoView`（Lombok）+ `EchoMapper`（`@Mapper(componentModel = "spring")`）+
+  `EchoMapperIntegrationTest`；实测生成的新项目无需额外步骤即可编译并运行测试，详见
+  `docs/ARCHITECTURE.*` 第 10 节。
+
 ## 版本说明
 
-- **3.0.0**（已发布）包含 `DateTimeUtils` 的破坏性契约变更与快速失败的自动装配；除「缓存抽象」外的
-  上述「已完成」均属于它。
-- **3.1.0**（计划）承载上面未勾选的非破坏性事项，以及已完成的「缓存抽象」「测试支持」（3.0.0 之后合入）。
+- **3.0.0**（已发布）包含 `DateTimeUtils` 的破坏性契约变更与快速失败的自动装配；除「缓存抽象」「测试支持」
+  「映射与 Lombok」外的上述「已完成」均属于它。
+- **3.1.0**（计划）承载上面未勾选的非破坏性事项，以及已完成的「缓存抽象」「测试支持」「映射与 Lombok」
+  （3.0.0 之后合入）。
 - 升级到 Spring Boot 4 仍是独立决策：只有 `LogSanitizer` 与 `RedisUtils` 需要适配 Jackson 3；
   其余代码只用 `jakarta.*`，而 3 与 4 共用同一命名空间。

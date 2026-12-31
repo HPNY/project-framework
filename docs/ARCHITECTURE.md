@@ -151,3 +151,12 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 - The example uses `@SpringBootTest` + MockMvc to verify auto-configuration, filters, aspects, exception handling and the JWT toggle in real combinations, and captures logs to assert that raw passwords and tokens never appear.
 - `framework-test` provides `@FrameworkRedisTest` (a Testcontainers Redis, skipped automatically without Docker) and `JwtTestFactory` (random-key test JWT factory); the cases in `examples/demo-app` also serve as the scaffold template's test samples.
 - Every push runs `./mvnw -B clean verify` on a JDK 17/21 matrix in GitHub Actions.
+
+## 10. MapStruct and Lombok in the scaffold
+
+- They are introduced only in the scaffold POM template and `examples/demo-app`; `framework-core` / `framework-spring-boot-starter` do not depend on them. Business mapping in generated projects uses MapStruct; `BeanUtils.copyProperties`-style helpers remain rejected.
+- Versions: MapStruct `1.6.3` (the just-released `1.7.0` already has regressions relative to 1.6.3, so upgrades wait for a patch release); Lombok is managed by the Spring Boot BOM (3.5.16 brings `1.18.46`); `lombok-mapstruct-binding` `0.2.0`.
+- Dependencies: `org.mapstruct:mapstruct` is a regular compile dependency; `org.projectlombok:lombok` is `optional` and excluded from the executable jar by `spring-boot-maven-plugin`; `mapstruct-processor` lives only in `maven-compiler-plugin`'s `annotationProcessorPaths` and never reaches the runtime classpath.
+- Processor order must be **lombok → lombok-mapstruct-binding → mapstruct-processor**, otherwise MapStruct cannot see Lombok-generated getters/setters at compile time. Once `annotationProcessorPaths` is configured, javac runs only the processors listed there, so any other annotation processor must be added to the list too.
+- Sample: `EchoView` (Lombok `@Getter` / `@Setter`) and `EchoMapper` (`@Mapper(componentModel = "spring")`); `EchoMapperIntegrationTest` verifies the generated mapper bean is injectable, maps correctly and never carries `password` / `token`. Other Lombok styles such as `@Builder` rely on the same binding and are not part of the sample.
+- Generated scaffold projects compile `@Mapper` without extra steps; projects that do not want MapStruct / Lombok simply delete the matching dependencies, the `annotationProcessorPaths` block and the sample mapper.
