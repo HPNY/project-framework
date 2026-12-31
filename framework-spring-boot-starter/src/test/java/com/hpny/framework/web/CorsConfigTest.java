@@ -28,4 +28,25 @@ class CorsConfigTest {
         wildcardWithCredentials.getCors().setAllowedOriginPatterns(Collections.singletonList("*"));
         assertThrows(IllegalStateException.class, () -> new CorsConfig(wildcardWithCredentials));
     }
+
+    @Test
+    void rejectsWildcardSubdomainPatternWithCredentialsAtStartup() {
+        FrameworkWebProperties properties = new FrameworkWebProperties();
+        properties.getCors().setAllowCredentials(true);
+        properties.getCors().setAllowedOriginPatterns(
+                Collections.singletonList("https://*.example.com"));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> new CorsConfig(properties));
+        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("通配符"));
+    }
+
+    @Test
+    void allowsWildcardSubdomainPatternWithoutCredentials() {
+        FrameworkWebProperties properties = new FrameworkWebProperties();
+        properties.getCors().setAllowCredentials(false);
+        properties.getCors().setAllowedOriginPatterns(
+                Collections.singletonList("https://*.example.com"));
+
+        assertDoesNotThrow(() -> new CorsConfig(properties));
+    }
 }

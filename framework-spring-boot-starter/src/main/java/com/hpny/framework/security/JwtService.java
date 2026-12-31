@@ -7,16 +7,21 @@ import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.JwtParserBuilder;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.util.StringUtils;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +37,12 @@ import java.util.stream.Stream;
  * 过期与非法凭证统一映射为 401。本服务是<b>无状态</b>的，不包含登录、刷新令牌、
  * 主动吊销和权限校验；需要“退出即失效”时，应结合 Redis 等存储实现 jti 黑名单，
  * 并在过滤器链或 Spring Security 中统一鉴权。</p>
+ *
+ * <p><b>密钥轮换</b>：签发的令牌头携带当前密钥标识 {@code kid}（{@code framework.jwt.kid}，
+ * 默认 {@code primary}）；{@code framework.jwt.previous-keys} 中的旧密钥仅参与验签、不再签发。
+ * 轮换时把旧密钥连同其 {@code kid} 加入 {@code previous-keys}、替换当前 {@code secret} 与 {@code kid}，
+ * 旧令牌在过期前仍可通过验签，超过令牌有效期后从配置移除旧密钥即可。升级前签发的不带 {@code kid}
+ * 的旧令牌会依次尝试当前密钥与 previous-keys，仍然有效。</p>
  */
 public class JwtService {
 
@@ -41,14 +52,14 @@ public class JwtService {
     private static final long MAX_CLOCK_SKEW_SECONDS = 300L;
 
     private final SecretKey signingKey;
+    private final String activeKid;
+    private final Map<String, SecretKey> keysById;
     private final JwtProperties properties;
     private final JwtParser parser;
+    private final List<JwtParser> fallbackParsers;
 
     public JwtService(JwtProperties properties) {
         this.properties = Objects.requireNonNull(properties, "properties 不能为 null");
-        if (!StringUtils.hasText(properties.getSecret())) {
-            throw new IllegalStateException("framework.jwt.enabled=true 时必须配置 framework.jwt.secret（Base64）");
-        }
         if (!StringUtils.hasText(properties.getIssuer())) {
             throw new IllegalStateException("framework.jwt.issuer 不能为空");
         }
@@ -65,24 +76,64 @@ public class JwtService {
             throw new IllegalStateException("framework.jwt.clock-skew 必须在 0 到 300 秒之间");
         }
 
-        byte[] keyBytes;
-        try {
-            keyBytes = Decoders.BASE64.decode(properties.getSecret().trim());
-        } catch (DecodingException ex) {
-            throw new IllegalStateException("framework.jwt.secret 必须是合法的 Base64 字符串", ex);
+        this.activeKid = requireKid(properties.getKid(), "framework.jwt.kid");
+        this.signingKey = decodeSecret(properties.getSecret(), "framework.jwt.secret");
+        Map<String, SecretKey> keys = new LinkedHashMap<>();
+        keys.put(activeKid, signingKey);
+        if (properties.getPreviousKeys() != null) {
+            for (JwtProperties.PreviousKey previous : properties.getPreviousKeys()) {
+                if (previous == null) {
+                    throw new IllegalStateException("framework.jwt.previous-keys 不能包含空元素");
+                }
+                String kid = requireKid(previous.getKid(), "framework.jwt.previous-keys[].kid");
+                if (keys.containsKey(kid)) {
+                    throw new IllegalStateException("framework.jwt 密钥标识不能重复: " + kid);
+                }
+                keys.put(kid, decodeSecret(previous.getSecret(),
+                        "framework.jwt.previous-keys[" + kid + "].secret"));
+            }
         }
-        if (keyBytes.length < 32) {
-            throw new IllegalStateException("framework.jwt.secret 解码后至少需要 32 字节随机密钥");
-        }
-        this.signingKey = Keys.hmacShaKeyFor(keyBytes);
+        this.keysById = Collections.unmodifiableMap(keys);
 
         JwtParserBuilder parserBuilder = Jwts.parser()
-                .verifyWith(signingKey)
+                .keyLocator(header -> {
+                    Object kid = header.get("kid");
+                    if (kid != null && StringUtils.hasText(kid.toString())) {
+                        SecretKey key = keysById.get(kid.toString());
+                        if (key == null) {
+                            throw new UnsupportedJwtException("未知的密钥标识 kid=" + kid);
+                        }
+                        return key;
+                    }
+                    return signingKey;
+                })
                 .clockSkewSeconds(clockSkew.getSeconds())
                 .requireIssuer(properties.getIssuer())
                 .requireAudience(properties.getAudience())
                 .sig().add(Jwts.SIG.HS256).and();
         this.parser = parserBuilder.build();
+
+        List<JwtParser> fallback = new ArrayList<>();
+        for (SecretKey key : keysById.values()) {
+            JwtParserBuilder legacyBuilder = Jwts.parser()
+                    .verifyWith(key)
+                    .clockSkewSeconds(clockSkew.getSeconds())
+                    .requireIssuer(properties.getIssuer())
+                    .requireAudience(properties.getAudience())
+                    .sig().add(Jwts.SIG.HS256).and();
+            fallback.add(legacyBuilder.build());
+        }
+        this.fallbackParsers = Collections.unmodifiableList(fallback);
+    }
+
+    /** 当前签发密钥的 {@code kid}。 */
+    public String getActiveKid() {
+        return activeKid;
+    }
+
+    /** 当前可用于验签的密钥标识（当前密钥在前，其后是 previous-keys）。 */
+    public Set<String> getKnownKeyIds() {
+        return keysById.keySet();
     }
 
     public String createToken(String subject) {
@@ -90,7 +141,8 @@ public class JwtService {
     }
 
     /**
-     * 签发访问令牌。自定义声明不能覆盖 iss/sub/aud/exp/nbf/iat/jti 等保留字段。
+     * 签发访问令牌。自定义声明不能覆盖 iss/sub/aud/exp/nbf/iat/jti 等保留字段；
+     * 令牌头写入当前 {@code kid}。
      *
      * @param subject    用户唯一标识，不能为空白
      * @param extraClaims 业务声明，可为 null
@@ -103,7 +155,8 @@ public class JwtService {
         Date now = new Date();
         Date expiresAt = new Date(now.getTime() + properties.getExpiration().toMillis());
 
-        JwtBuilder builder = Jwts.builder();
+        JwtBuilder builder = Jwts.builder()
+                .header().keyId(activeKid).and();
         if (!customClaims.isEmpty()) {
             builder.addClaims(customClaims);
         }
@@ -121,19 +174,57 @@ public class JwtService {
 
     /**
      * 校验并解析令牌；无效、缺少必要声明或已过期时抛出 {@link JwtTokenException}。
+     *
+     * <p>带 {@code kid} 的令牌只使用对应密钥验签（未知 kid 直接判无效）；不带 {@code kid} 的
+     * 历史令牌会依次尝试当前密钥与 previous-keys，保证升级与轮换期间旧令牌仍可用。</p>
      */
     public Claims parse(String token) {
         if (!StringUtils.hasText(token)) {
             throw new JwtTokenException("登录凭证不能为空");
         }
+        String trimmed = token.trim();
         try {
-            Claims claims = parser.parseSignedClaims(token.trim()).getPayload();
+            Claims claims = parser.parseSignedClaims(trimmed).getPayload();
             validateRequiredClaims(claims);
             return claims;
         } catch (ExpiredJwtException ex) {
             throw new JwtTokenException("登录凭证已过期，请重新登录", ex);
         } catch (JwtException | IllegalArgumentException ex) {
+            if (!headerHasKid(trimmed)) {
+                return parseLegacyToken(trimmed, ex);
+            }
             throw new JwtTokenException("登录凭证无效", ex);
+        }
+    }
+
+    private Claims parseLegacyToken(String token, Throwable original) {
+        for (JwtParser legacyParser : fallbackParsers) {
+            try {
+                Claims claims = legacyParser.parseSignedClaims(token).getPayload();
+                validateRequiredClaims(claims);
+                return claims;
+            } catch (ExpiredJwtException ex) {
+                throw new JwtTokenException("登录凭证已过期，请重新登录", ex);
+            } catch (JwtTokenException ex) {
+                throw ex;
+            } catch (JwtException | IllegalArgumentException ignored) {
+                // 尝试下一个密钥
+            }
+        }
+        throw new JwtTokenException("登录凭证无效", original);
+    }
+
+    /** 仅用于判断是否为不带 kid 的历史令牌；不参与验签决策。 */
+    private static boolean headerHasKid(String token) {
+        int dot = token.indexOf('.');
+        if (dot <= 0) {
+            return false;
+        }
+        try {
+            byte[] header = Base64.getUrlDecoder().decode(token.substring(0, dot));
+            return new String(header, StandardCharsets.UTF_8).contains("\"kid\"");
+        } catch (IllegalArgumentException ex) {
+            return false;
         }
     }
 
@@ -153,6 +244,32 @@ public class JwtService {
         } catch (JwtTokenException ex) {
             return false;
         }
+    }
+
+    private static String requireKid(String kid, String name) {
+        if (!StringUtils.hasText(kid)) {
+            throw new IllegalStateException(name + " 不能为空");
+        }
+        if (kid.contains("\r") || kid.contains("\n")) {
+            throw new IllegalStateException(name + " 不能包含换行符");
+        }
+        return kid.trim();
+    }
+
+    private static SecretKey decodeSecret(String secret, String name) {
+        if (!StringUtils.hasText(secret)) {
+            throw new IllegalStateException(name + " 必须配置（Base64）");
+        }
+        byte[] keyBytes;
+        try {
+            keyBytes = Decoders.BASE64.decode(secret.trim());
+        } catch (DecodingException ex) {
+            throw new IllegalStateException(name + " 必须是合法的 Base64 字符串", ex);
+        }
+        if (keyBytes.length < 32) {
+            throw new IllegalStateException(name + " 解码后至少需要 32 字节随机密钥");
+        }
+        return Keys.hmacShaKeyFor(keyBytes);
     }
 
     private Map<String, Object> sanitizeExtraClaims(Map<String, ?> extraClaims) {

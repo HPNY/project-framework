@@ -10,9 +10,11 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,6 +27,8 @@ class JwtServiceTest {
 
     private static final String TEST_SECRET = Base64.getEncoder().encodeToString(
             "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8));
+    private static final String OLD_SECRET = Base64.getEncoder().encodeToString(
+            "fedcba9876543210fedcba9876543210".getBytes(StandardCharsets.UTF_8));
 
     private JwtProperties properties;
     private JwtService jwtService;
@@ -173,6 +177,116 @@ class JwtServiceTest {
         excessiveSkew.setSecret(TEST_SECRET);
         excessiveSkew.setClockSkew(Duration.ofMinutes(10));
         assertThrows(IllegalStateException.class, () -> new JwtService(excessiveSkew));
+    }
+
+    @Test
+    void tokenHeaderCarriesActiveKid() {
+        String token = jwtService.createToken("alice");
+
+        SecretKey key = Keys.hmacShaKeyFor(Base64.getDecoder().decode(TEST_SECRET));
+        String kid = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getHeader().getKeyId();
+
+        assertEquals("primary", kid);
+        assertEquals("primary", jwtService.getActiveKid());
+        assertEquals(Set.of("primary"), jwtService.getKnownKeyIds());
+    }
+
+    @Test
+    void keyRotationKeepsOldTokensValidDuringGracePeriod() {
+        JwtService oldService = new JwtService(propertiesWith("old-key", OLD_SECRET, Collections.emptyList()));
+        String oldKidToken = oldService.createToken("alice");
+
+        JwtProperties rotatedProps = propertiesWith("new-key", TEST_SECRET,
+                Collections.singletonList(previousKey("old-key", OLD_SECRET)));
+        JwtService rotated = new JwtService(rotatedProps);
+
+        String newToken = rotated.createToken("bob");
+        assertEquals("new-key", rotated.getActiveKid());
+        assertEquals(Set.of("new-key", "old-key"), rotated.getKnownKeyIds());
+        assertEquals("alice", rotated.parse(oldKidToken).getSubject());
+        assertEquals("bob", rotated.parse(newToken).getSubject());
+
+        SecretKey newKey = Keys.hmacShaKeyFor(Base64.getDecoder().decode(TEST_SECRET));
+        String newKid = Jwts.parser().verifyWith(newKey).build().parseSignedClaims(newToken)
+                .getHeader().getKeyId();
+        assertEquals("new-key", newKid);
+
+        rotatedProps.setPreviousKeys(Collections.emptyList());
+        JwtService afterGrace = new JwtService(rotatedProps);
+        assertUnauthorized(() -> afterGrace.parse(oldKidToken));
+        assertEquals("bob", afterGrace.parse(newToken).getSubject());
+    }
+
+    @Test
+    void legacyTokensWithoutKidStillVerifyWithPreviousKeys() {
+        SecretKey oldKey = Keys.hmacShaKeyFor(Base64.getDecoder().decode(OLD_SECRET));
+        Date now = new Date();
+        String legacyToken = Jwts.builder()
+                .id(UUID.randomUUID().toString())
+                .issuer("test-issuer")
+                .subject("legacy")
+                .audience().add("test-audience").and()
+                .issuedAt(now)
+                .notBefore(now)
+                .expiration(new Date(now.getTime() + 60_000L))
+                .signWith(oldKey, Jwts.SIG.HS256)
+                .compact();
+
+        JwtService rotated = new JwtService(propertiesWith("new-key", TEST_SECRET,
+                Collections.singletonList(previousKey("old-key", OLD_SECRET))));
+
+        assertEquals("legacy", rotated.parse(legacyToken).getSubject());
+        assertUnauthorized(() -> jwtService.parse(legacyToken));
+    }
+
+    @Test
+    void unknownKidIsRejectedEvenWhenSignatureMatchesActiveKey() {
+        SecretKey activeKey = Keys.hmacShaKeyFor(Base64.getDecoder().decode(TEST_SECRET));
+        Date now = new Date();
+        String tokenWithUnknownKid = Jwts.builder()
+                .header().keyId("unknown-kid").and()
+                .id(UUID.randomUUID().toString())
+                .issuer("test-issuer")
+                .subject("alice")
+                .audience().add("test-audience").and()
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + 60_000L))
+                .signWith(activeKey, Jwts.SIG.HS256)
+                .compact();
+
+        assertUnauthorized(() -> jwtService.parse(tokenWithUnknownKid));
+    }
+
+    @Test
+    void invalidRotationConfigurationFailsFast() {
+        assertThrows(IllegalStateException.class, () -> new JwtService(propertiesWith(" ", TEST_SECRET,
+                Collections.emptyList())));
+        assertThrows(IllegalStateException.class, () -> new JwtService(propertiesWith("primary", TEST_SECRET,
+                Collections.singletonList(previousKey("primary", OLD_SECRET)))));
+        assertThrows(IllegalStateException.class, () -> new JwtService(propertiesWith("new-key", TEST_SECRET,
+                java.util.Arrays.asList(previousKey("old", OLD_SECRET), previousKey("old", OLD_SECRET)))));
+        assertThrows(IllegalStateException.class, () -> new JwtService(propertiesWith("new-key", TEST_SECRET,
+                Collections.singletonList(previousKey("old", "c2hvcnQ=")))));
+    }
+
+    private JwtProperties propertiesWith(String kid, String secret, java.util.List<JwtProperties.PreviousKey> previous) {
+        JwtProperties props = new JwtProperties();
+        props.setEnabled(true);
+        props.setKid(kid);
+        props.setSecret(secret);
+        props.setIssuer("test-issuer");
+        props.setAudience("test-audience");
+        props.setExpiration(Duration.ofMinutes(30));
+        props.setClockSkew(Duration.ZERO);
+        props.setPreviousKeys(previous);
+        return props;
+    }
+
+    private JwtProperties.PreviousKey previousKey(String kid, String secret) {
+        JwtProperties.PreviousKey previous = new JwtProperties.PreviousKey();
+        previous.setKid(kid);
+        previous.setSecret(secret);
+        return previous;
     }
 
     /**

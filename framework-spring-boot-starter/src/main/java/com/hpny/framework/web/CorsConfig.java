@@ -9,8 +9,8 @@ import java.util.List;
  * 配置驱动的跨域规则。
  *
  * <p>默认<b>不启用</b>：跨域必须显式开启。启用时必须提供明确的来源，且当
- * {@code allowCredentials=true} 时禁止使用通配符 {@code "*"}——否则任意站点都能携带
- * 凭证读取响应。</p>
+ * {@code allowCredentials=true} 时禁止任何包含通配符 {@code *} 的来源模式（包括 {@code "*"} 与
+ * {@code https://*.example.com} 这类子域通配）——否则任意（子域）站点都能携带凭证读取响应。</p>
  */
 public class CorsConfig implements WebMvcConfigurer {
 
@@ -42,8 +42,13 @@ public class CorsConfig implements WebMvcConfigurer {
         if (properties.getAllowedHeaders() == null || properties.getAllowedHeaders().isEmpty()) {
             throw new IllegalStateException("framework.web.cors.allowed-headers 不能为空");
         }
-        if (properties.isAllowCredentials() && origins.contains("*")) {
-            throw new IllegalStateException("允许携带凭证时不能使用通配符来源 \"*\"，请配置明确的来源");
+        if (properties.isAllowCredentials()) {
+            for (String origin : origins) {
+                if (origin != null && origin.contains("*")) {
+                    throw new IllegalStateException(
+                            "允许携带凭证时不能使用通配符来源模式（包含 *）: " + origin + "，请配置明确的来源");
+                }
+            }
         }
     }
 }
