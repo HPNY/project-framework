@@ -3,11 +3,16 @@ package com.hpny.framework.core.util;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -104,5 +109,47 @@ class FileUtilsTest {
         FileUtils.writeText(file, "new");
 
         assertEquals("new", FileUtils.readText(file));
+    }
+
+    @Test
+    void copyStreamsLargeBinaryFileAndCreatesParentDirectories() throws IOException {
+        byte[] data = new byte[256 * 1024];
+        new Random(42).nextBytes(data);
+        Path source = tempDir.resolve("source.bin");
+        FileUtils.writeBytes(source, data);
+        Path target = tempDir.resolve("nested/copy.bin");
+
+        long copied = FileUtils.copy(source, target);
+
+        assertEquals(data.length, copied);
+        assertArrayEquals(data, Files.readAllBytes(target));
+    }
+
+    @Test
+    void copySupportsOutputStreamAndInputStreamVariants() throws IOException {
+        Path source = FileUtils.writeText(tempDir.resolve("a.txt"), "stream-content");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        long copied = FileUtils.copy(source, out);
+
+        assertEquals("stream-content".length(), copied);
+        assertEquals("stream-content", out.toString(StandardCharsets.UTF_8));
+
+        ByteArrayInputStream in = new ByteArrayInputStream("from-input".getBytes(StandardCharsets.UTF_8));
+        Path target = tempDir.resolve("b.txt");
+        FileUtils.copy(in, target);
+        assertEquals("from-input", FileUtils.readText(target));
+    }
+
+    @Test
+    void forEachLineStreamsUtf8Lines() throws IOException {
+        Path file = tempDir.resolve("lines.txt");
+        FileUtils.writeText(file, "一\r\n二\n三");
+        List<String> lines = new ArrayList<>();
+
+        FileUtils.forEachLine(file, lines::add);
+
+        assertEquals(Arrays.asList("一", "二", "三"), lines);
+        assertThrows(NullPointerException.class, () -> FileUtils.forEachLine(file, null));
     }
 }
