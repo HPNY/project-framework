@@ -3,6 +3,8 @@ package com.hpny.framework.redis;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.util.Collection;
@@ -22,6 +24,8 @@ import java.util.concurrent.TimeUnit;
  * <p>对象序列化使用统一注入的 Jackson {@link ObjectMapper}，不引入额外 JSON 依赖。</p>
  */
 public class RedisUtils {
+
+    private static final Logger log = LoggerFactory.getLogger(RedisUtils.class);
 
     private final StringRedisTemplate template;
     private final ObjectMapper objectMapper;
@@ -101,12 +105,12 @@ public class RedisUtils {
 
     /** -------------------- hash -------------------- */
 
-    public Object hGet(String key, String field) {
-        return template.opsForHash().get(key, field);
+    public String hGet(String key, String field) {
+        return template.<String, String>opsForHash().get(key, field);
     }
 
-    public Map<Object, Object> hGetAll(String key) {
-        return template.opsForHash().entries(key);
+    public Map<String, String> hGetAll(String key) {
+        return template.<String, String>opsForHash().entries(key);
     }
 
     public void hPut(String key, String field, String value) {
@@ -237,7 +241,25 @@ public class RedisUtils {
         set(key, writeJson(value), timeout, unit);
     }
 
+    /**
+     * 读取 JSON 对象；反序列化失败时抛出 {@link IllegalStateException}（不删除 key）。
+     *
+     * @see #getObject(String, Class, boolean)
+     */
     public <T> T getObject(String key, Class<T> type) {
+        return getObject(key, type, false);
+    }
+
+    /**
+     * 读取 JSON 对象。
+     *
+     * @param key             缓存 key
+     * @param type            目标类型
+     * @param deleteOnFailure 反序列化失败时是否删除该 key 并返回 {@code null}；
+     *                        {@code false} 时保持原有行为，抛出 {@link IllegalStateException}。
+     *                        适合缓存了不兼容历史数据时「失败即删除」，避免单条坏 key 持续报错。
+     */
+    public <T> T getObject(String key, Class<T> type, boolean deleteOnFailure) {
         Objects.requireNonNull(type, "type 不能为 null");
         String json = get(key);
         if (json == null) {
@@ -246,11 +268,33 @@ public class RedisUtils {
         try {
             return objectMapper.readValue(json, type);
         } catch (JsonProcessingException ex) {
+            if (deleteOnFailure) {
+                delete(key);
+                log.warn("Redis JSON 反序列化失败，已删除 key={}", key, ex);
+                return null;
+            }
             throw new IllegalStateException("Redis JSON 反序列化失败, key=" + key, ex);
         }
     }
 
+    /**
+     * 读取 JSON 列表；反序列化失败时抛出 {@link IllegalStateException}（不删除 key）。
+     *
+     * @see #getList(String, Class, boolean)
+     */
     public <T> List<T> getList(String key, Class<T> elementType) {
+        return getList(key, elementType, false);
+    }
+
+    /**
+     * 读取 JSON 列表。
+     *
+     * @param key             缓存 key
+     * @param elementType     列表元素类型
+     * @param deleteOnFailure 反序列化失败时是否删除该 key 并返回 {@code null}；
+     *                        {@code false} 时保持原有行为，抛出 {@link IllegalStateException}。
+     */
+    public <T> List<T> getList(String key, Class<T> elementType, boolean deleteOnFailure) {
         Objects.requireNonNull(elementType, "elementType 不能为 null");
         String json = get(key);
         if (json == null) {
@@ -261,6 +305,11 @@ public class RedisUtils {
                     .constructCollectionType(List.class, elementType);
             return objectMapper.readValue(json, listType);
         } catch (JsonProcessingException ex) {
+            if (deleteOnFailure) {
+                delete(key);
+                log.warn("Redis JSON 列表反序列化失败，已删除 key={}", key, ex);
+                return null;
+            }
             throw new IllegalStateException("Redis JSON 列表反序列化失败, key=" + key, ex);
         }
     }

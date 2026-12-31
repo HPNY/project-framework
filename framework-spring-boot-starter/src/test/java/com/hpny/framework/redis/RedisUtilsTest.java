@@ -27,7 +27,7 @@ class RedisUtilsTest {
 
     private StringRedisTemplate template;
     private ValueOperations<String, String> valueOps;
-    private HashOperations<String, Object, Object> hashOps;
+    private HashOperations<String, String, String> hashOps;
     private RedisUtils redisUtils;
     private ObjectMapper objectMapper;
 
@@ -58,15 +58,21 @@ class RedisUtilsTest {
 
     @Test
     void delegatesHashOperations() {
-        when(template.opsForHash()).thenReturn(hashOps);
+        when(template.<String, String>opsForHash()).thenReturn(hashOps);
         when(hashOps.get("hash", "field")).thenReturn("value");
+        Map<String, String> entries = new HashMap<>();
+        entries.put("field", "value");
+        when(hashOps.entries("hash")).thenReturn(entries);
         Map<String, String> values = new HashMap<>();
         values.put("field", "value");
 
         redisUtils.hPut("hash", "field", "value");
         redisUtils.hPutAll("hash", values);
 
-        assertEquals("value", redisUtils.hGet("hash", "field"));
+        String value = redisUtils.hGet("hash", "field");
+        Map<String, String> all = redisUtils.hGetAll("hash");
+        assertEquals("value", value);
+        assertEquals(entries, all);
         verify(hashOps).put("hash", "field", "value");
         verify(hashOps).putAll("hash", values);
     }
@@ -108,6 +114,32 @@ class RedisUtilsTest {
 
         assertThrows(IllegalStateException.class, () -> redisUtils.getObject("bad", DemoUser.class));
         assertThrows(IllegalStateException.class, () -> redisUtils.getList("bad", DemoUser.class));
+        verify(template, org.mockito.Mockito.never()).delete(anyString());
+    }
+
+    @Test
+    void deleteOnFailureClearsDirtyObjectAndListKeysAndReturnsNull() {
+        when(template.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("bad-object")).thenReturn("{not-json");
+        when(valueOps.get("bad-list")).thenReturn("[{not-json]");
+        when(template.delete("bad-object")).thenReturn(true);
+        when(template.delete("bad-list")).thenReturn(true);
+
+        assertNull(redisUtils.getObject("bad-object", DemoUser.class, true));
+        assertNull(redisUtils.getList("bad-list", DemoUser.class, true));
+
+        verify(template).delete("bad-object");
+        verify(template).delete("bad-list");
+    }
+
+    @Test
+    void deleteOnFailureFalseKeepsThrowBehavior() {
+        when(template.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("bad")).thenReturn("{not-json");
+
+        assertThrows(IllegalStateException.class, () -> redisUtils.getObject("bad", DemoUser.class, false));
+        assertThrows(IllegalStateException.class, () -> redisUtils.getList("bad", DemoUser.class, false));
+        verify(template, org.mockito.Mockito.never()).delete(anyString());
     }
 
     public static class DemoUser {
