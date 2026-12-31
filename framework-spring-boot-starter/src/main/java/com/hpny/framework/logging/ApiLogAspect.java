@@ -52,11 +52,11 @@ public class ApiLogAspect {
         long startNanos = System.nanoTime();
         try {
             Object result = joinPoint.proceed();
-            if (log.isInfoEnabled()) {
-                log.info("api_call outcome=success target={} httpMethod={} uri={} elapsedMs={} args={} result={}",
-                        target, httpMethod, uri, elapsedMillis(startNanos),
-                        logArgs ? sanitizer.sanitizeArguments(joinPoint.getArgs()) : "[disabled]",
-                        logResult ? sanitizer.sanitize(result) : "[disabled]");
+            ApiLog.Level level = apiLog == null ? ApiLog.Level.INFO : apiLog.level();
+            if (isEnabled(level)) {
+                String args = logArgs ? sanitizer.sanitizeArguments(joinPoint.getArgs()) : "[disabled]";
+                String resultText = logResult ? sanitizer.sanitize(result) : "[disabled]";
+                logSuccess(level, target, httpMethod, uri, elapsedMillis(startNanos), args, resultText);
             }
             return result;
         } catch (Throwable ex) {
@@ -115,5 +115,42 @@ public class ApiLogAspect {
 
     private String truncate(String text, int maxLength) {
         return text.length() <= maxLength ? text : text.substring(0, maxLength) + "...";
+    }
+
+    private boolean isEnabled(ApiLog.Level level) {
+        switch (level) {
+            case TRACE:
+                return log.isTraceEnabled();
+            case DEBUG:
+                return log.isDebugEnabled();
+            case WARN:
+                return log.isWarnEnabled();
+            case INFO:
+            default:
+                return log.isInfoEnabled();
+        }
+    }
+
+    private void logSuccess(ApiLog.Level level, String target, String httpMethod, String uri,
+                            long elapsedMillis, String args, String resultText) {
+        switch (level) {
+            case TRACE:
+                log.trace("api_call outcome=success target={} httpMethod={} uri={} elapsedMs={} args={} result={}",
+                        target, httpMethod, uri, elapsedMillis, args, resultText);
+                break;
+            case DEBUG:
+                log.debug("api_call outcome=success target={} httpMethod={} uri={} elapsedMs={} args={} result={}",
+                        target, httpMethod, uri, elapsedMillis, args, resultText);
+                break;
+            case WARN:
+                log.warn("api_call outcome=success target={} httpMethod={} uri={} elapsedMs={} args={} result={}",
+                        target, httpMethod, uri, elapsedMillis, args, resultText);
+                break;
+            case INFO:
+            default:
+                log.info("api_call outcome=success target={} httpMethod={} uri={} elapsedMs={} args={} result={}",
+                        target, httpMethod, uri, elapsedMillis, args, resultText);
+                break;
+        }
     }
 }

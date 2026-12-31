@@ -26,4 +26,17 @@ public @interface ApiLog {
      * 是否记录返回值，优先级低于全局 {@code framework.logging.api.log-result}。
      */
     boolean result() default true;
+
+    /**
+     * 成功路径的日志级别，默认 {@link Level#INFO}；可针对单个接口或类单独配置。
+     *
+     * <p>当对应级别的日志未开启时，不再执行参数与返回值的脱敏序列化，避免无效开销。
+     * 失败路径仍固定为 WARN（业务异常）或 ERROR（非预期异常）。</p>
+     */
+    Level level() default Level.INFO;
+
+    /** 成功路径可用的日志级别。 */
+    enum Level {
+        TRACE, DEBUG, INFO, WARN
+    }
 }

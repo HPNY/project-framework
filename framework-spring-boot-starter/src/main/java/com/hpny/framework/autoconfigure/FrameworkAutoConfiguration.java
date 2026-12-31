@@ -10,6 +10,7 @@ import com.hpny.framework.json.JsonUtils;
 import com.hpny.framework.logging.ApiLogAspect;
 import com.hpny.framework.logging.FrameworkLogProperties;
 import com.hpny.framework.logging.LogSanitizer;
+import com.hpny.framework.logging.MdcTaskDecorator;
 import com.hpny.framework.logging.TraceIdFilter;
 import com.hpny.framework.lock.RequestLockAspect;
 import com.hpny.framework.redis.RedisUtils;
@@ -32,6 +33,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
+import org.springframework.core.task.TaskDecorator;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import jakarta.validation.Validator;
@@ -81,6 +83,16 @@ public class FrameworkAutoConfiguration {
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         registration.addUrlPatterns("/*");
         return registration;
+    }
+
+    /**
+     * MDC 跨线程池透传装饰器：Spring Boot 会自动把它应用到默认的 {@code ThreadPoolTaskExecutor}，
+     * 使 {@code @Async} 任务保留请求的 {@code traceId}。业务可自定义 {@link TaskDecorator} Bean 覆盖。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public TaskDecorator mdcTaskDecorator() {
+        return new MdcTaskDecorator();
     }
 
     /**

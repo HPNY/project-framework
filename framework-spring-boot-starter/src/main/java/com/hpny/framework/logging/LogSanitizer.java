@@ -115,6 +115,10 @@ public class LogSanitizer {
 
     /**
      * 将对象脱敏并序列化为 JSON 文本；序列化失败时降级为安全的字符串形式。
+     *
+     * <p>通过 {@link SanitizingJsonGenerator} 在单次序列化中直接按字段名脱敏，不再先
+     * {@code valueToTree} 再 {@code writeValueAsString}；输出边写边截断，最终字符串长度不超过
+     * {@code maxPayloadLength}（超长时追加截断标记），不会先在内存中生成完整 JSON。</p>
      */
     public String sanitize(Object value) {
         if (value == null) {
@@ -125,9 +129,14 @@ public class LogSanitizer {
             return quote(special);
         }
         try {
-            JsonNode tree = objectMapper.valueToTree(value);
-            tree = mask(tree, 0, new int[]{0});
-            return truncate(objectMapper.writeValueAsString(tree));
+            LimitedWriter writer = new LimitedWriter(maxPayloadLength);
+            try (JsonGenerator rawGenerator = objectMapper.getFactory().createGenerator(writer)) {
+                SanitizingJsonGenerator generator =
+                        new SanitizingJsonGenerator(rawGenerator, objectMapper, this::isSensitiveKey);
+                objectMapper.writeValue(generator, value);
+                generator.flush();
+            }
+            return writer.content();
         } catch (Exception ex) {
             return quote(truncateRaw(safeToString(value)));
         }
@@ -350,5 +359,58 @@ public class LogSanitizer {
             return "";
         }
         return text.replace('\r', '_').replace('\n', '_').replace('\t', ' ');
+    }
+
+    /**
+     * 只保留前 {@code limit} 个字符、但持续统计总长度的 Writer；输出结束时再拼截断标记，
+     * 避免完整 JSON 字符串先进入内存。
+     */
+    private static final class LimitedWriter extends Writer {
+        private final int limit;
+        private final StringBuilder buffer = new StringBuilder();
+        private long total;
+
+        LimitedWriter(int limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public void write(char[] cbuf, int off, int len) {
+            if (len <= 0) {
+                return;
+            }
+            total += len;
+            int room = limit - buffer.length();
+            if (room > 0) {
+                buffer.append(cbuf, off, Math.min(room, len));
+            }
+        }
+
+        @Override
+        public void write(String str, int off, int len) {
+            if (len <= 0) {
+                return;
+            }
+            total += len;
+            int room = limit - buffer.length();
+            if (room > 0) {
+                buffer.append(str, off, off + Math.min(room, len));
+            }
+        }
+
+        @Override
+        public void flush() {
+            // 内存缓冲无需刷新
+        }
+
+        @Override
+        public void close() {
+            // 内存缓冲无需关闭
+        }
+
+        String content() {
+            String text = buffer.toString();
+            return total <= limit ? text : text + "...(truncated,total=" + total + ")";
+        }
     }
 }
