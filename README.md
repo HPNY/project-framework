@@ -9,7 +9,7 @@ A general-purpose Java framework for business services: a plain-Java utility set
 ```text
 project-framework
 ├── framework-core                     # Plain Java utilities, no Spring dependency
-│   └── .../core/util
+│   ├── .../core/util
 │       ├── BigDecimalUtils            # Exact decimal arithmetic, percentages
 │       ├── DateTimeUtils              # Date/time parsing, formatting, period boundaries
 │       ├── IdCardUtils                # Chinese resident ID + HK/Macau/Taiwan residence permits
@@ -26,6 +26,8 @@ project-framework
 │       ├── HttpTransportException     # Transport failure — not an HTTP status
 │       ├── HashUtils                  # SHA-256/512, HMAC-SHA256, SM3, constant-time compare
 │       └── AesGcmUtils                # AES-GCM authenticated encryption (random IV)
+│   └── .../core/cache
+│       └── CacheService               # Business object cache contract (plain Java)
 ├── framework-spring-boot-starter      # Auto-configured Spring Boot starter
 │   └── .../framework
 │       ├── autoconfigure              # Auto-configuration entry point
@@ -36,6 +38,7 @@ project-framework
 │       ├── validation                 # @InArray, @IdCardValid + ValidationUtils
 │       ├── jackson                    # @Masked response-field masking
 │       ├── security                   # JwtService and its properties
+│       ├── cache                      # CacheService implementation (RedisCacheService)
 │       ├── redis                      # RedisUtils
 │       └── lock                       # @RequestLock / @RequestKeyParam / Lua release
 ├── examples/demo-app                  # Runnable example, also the project template
@@ -167,6 +170,7 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | `logging` | `LogSanitizer` | Masks passwords, tokens, secrets, ID cards, phone numbers, bank cards by field name; truncates long payloads; files and streams are recorded as type or length only |
 | `logging` | `TraceIdFilter` | Generates or passes through a safe `X-Request-Id`, writes it to MDC and the response header, and restores MDC afterwards |
 | `security` | `JwtService`, `JwtProperties`, `JwtTokenException` | Config-injected HS256 JWT issuing and validation; enforces issuer, audience, algorithm, expiry and required claims |
+| `cache` | `CacheService`, `RedisCacheService` | Business object cache contract over JSON: `get` / `put` / `evict` / `getOrLoad`; `getOrLoad` loads once per key under in-process concurrency; optional auto-configuration, with `RedisUtils` kept for low-level commands |
 | `redis` | `RedisUtils` | Trimmed Redis operations plus Jackson-backed JSON object read/write |
 | `lock` | `@RequestLock`, `@RequestKeyParam`, `RequestLockAspect` | Redis `SET NX` locking with Lua compare-and-delete release; lock keys are derived from annotated parameters or nested fields |
 | `validation` | `@InArray` | Restricts a value to a fixed set; `ignoreCase` and `allowBlank` are configurable, and `allowBlank=false` rejects `null` and blanks too |
@@ -270,15 +274,43 @@ framework:
 - Validation always uses HS256 and checks `iss`, `aud`, `exp`, `sub`, `jti` and `iat`; extra claims cannot override these reserved names.
 - The service is **stateless**: it ships no login endpoint, refresh token, revocation or authorisation. For "logout means invalid", maintain a `jti` blacklist in Redis on your side and enforce it in a filter or Spring Security.
 
-### 5.4 Redis and duplicate-submit protection
+### 5.4 Cache, Redis and duplicate-submit protection
 
 ```java
+@Autowired
+private CacheService cache;
+
+// Write a JSON object that expires after 5 minutes (null ttl means no expiry; prefer a TTL)
+cache.put("order:1:snapshot", snapshot, Duration.ofMinutes(5));
+
+// Read; returns null on a miss
+OrderSnapshot cached = cache.get("order:1:snapshot", OrderSnapshot.class);
+
+// Load on a miss and write back; concurrent misses for one key call the loader once in-process
+OrderSnapshot loaded = cache.getOrLoad("order:1:snapshot", OrderSnapshot.class,
+        Duration.ofMinutes(5), () -> orderRepository.load(orderId));
+
+cache.evict("order:1:snapshot");
+```
+
+```java
+// Low-level commands still go through RedisUtils: Hash / List / Set / ZSet, increments, getTemplate()
 @Autowired
 private RedisUtils redisUtils;
 
 redisUtils.set("order:1:status", "PAID", 30, TimeUnit.MINUTES);
 OrderSnapshot snapshot = redisUtils.getObject("order:1:snapshot", OrderSnapshot.class);
 ```
+
+- Business object caching prefers `CacheService`: a plain-Java interface in `framework-core` with the
+  `RedisCacheService` implementation in the starter. `RedisUtils` stays public and un-deprecated as the
+  low-level command entry point.
+- Values are stored as JSON, reusing `RedisUtils` and the same container `ObjectMapper`; a miss returns
+  `null`. The load-once guarantee of `getOrLoad` holds only **within one JVM** — multiple instances may
+  each load once. The framework does not ship Caffeine / a second-level cache; override the
+  `CacheService` bean when hot-key caching is really needed.
+- When a cached value cannot be deserialized, `get` throws `IllegalStateException`; `getOrLoad` deletes
+  the key and reloads it as a miss.
 
 ```java
 @PostMapping("/orders/{orderId}/submit")
@@ -358,7 +390,7 @@ For remaining improvements and their priority, see [docs/ROADMAP.md](docs/ROADMA
 ```
 
 - `framework-core`: 111 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings, stream IO and length guards, classpath resources, runtime/system info, HTTP calls against a real local server).
-- `framework-spring-boot-starter`: 83 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, shared HTTP client bean and its override, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
+- `framework-spring-boot-starter`: 97 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, shared HTTP client bean and its override, TraceId, JWT issuing/validation and tamper detection, cache abstraction (TTL, load-once under concurrency, corrupt-JSON self-healing), Redis, CORS, distributed lock and lock-key generation).
 - `examples/demo-app`: 7 integration tests (real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, JWT-enabled scenario).
 
 ## 8. License

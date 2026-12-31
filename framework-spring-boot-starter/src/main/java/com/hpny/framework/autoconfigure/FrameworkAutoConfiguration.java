@@ -1,6 +1,8 @@
 package com.hpny.framework.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hpny.framework.cache.RedisCacheService;
+import com.hpny.framework.core.cache.CacheService;
 import com.hpny.framework.core.util.HttpUtils;
 import com.hpny.framework.http.FrameworkHttpProperties;
 import com.hpny.framework.json.JsonUtils;
@@ -159,6 +161,19 @@ public class FrameworkAutoConfiguration {
     @ConditionalOnMissingBean
     public RedisUtils redisUtils(StringRedisTemplate template, ObjectMapper objectMapper) {
         return new RedisUtils(template, objectMapper);
+    }
+
+    /**
+     * 业务对象缓存。业务代码优先依赖这个抽象而不是 Redis 专用工具；{@link RedisUtils} 仍作为
+     * 底层命令入口保留（Hash/List/Set/ZSet 与 getTemplate）。与 {@code RedisUtils} 一样是可选装配：
+     * 没有 {@link StringRedisTemplate} 时不注册；业务可以声明自己的 {@link CacheService} 覆盖。
+     */
+    @Bean
+    @ConditionalOnClass(StringRedisTemplate.class)
+    @ConditionalOnBean(StringRedisTemplate.class)
+    @ConditionalOnMissingBean(CacheService.class)
+    public CacheService cacheService(RedisUtils redisUtils) {
+        return new RedisCacheService(redisUtils);
     }
 
     /** 同上：没有 Redis 时不注册分布式锁切面，属于有意的可选装配。 */

@@ -18,12 +18,6 @@ Current release target: the items below are for **3.1.0** (non-breaking) unless 
 
 ## Needs a decision before work can start
 
-- [ ] **`CacheService` abstraction over `RedisUtils`**
-  - Decision needed: exact interface (`get` / `put` / `evict` / `getOrLoad`?), whether to add a Caffeine
-    / second-level option now, and whether `RedisUtils` stays public or becomes an implementation detail.
-  - Done means: business code talks to `CacheService`, one working implementation, a test proving the
-    `getOrLoad` load-once behaviour, and docs explaining when to use which.
-
 - [ ] **`framework-test` module**
   - Decision needed: a separate Maven module or a `test-jar` attached to the starter? Is Testcontainers
     an optional dependency (and does CI run it)?
@@ -147,11 +141,22 @@ Current release target: the items below are for **3.1.0** (non-breaking) unless 
 - [x] Overridable `traceIdFilter` via `@ConditionalOnMissingBean(name = "traceIdFilter")`
 - [x] Dependency upgrades: Spring Boot 3.5.16 / Java 17, `bcprov-jdk18on` 1.78.1 (`optional`)
 
+### Cache abstraction — completed
+
+- [x] **`CacheService` abstraction over `RedisUtils`** — the interface keeps only `get` / `put` / `evict`
+  / `getOrLoad`; the interface lives in `framework-core` (plain Java) and `RedisCacheService` in the
+  starter. No Caffeine / second-level cache was added (a custom `CacheService` bean is the extension
+  path). `RedisUtils` stays public as the low-level entry point for Hash/List/Set/ZSet and
+  `getTemplate()`; business object caching prefers `CacheService`. `getOrLoad`'s load-once guarantee is
+  single-flight within one JVM; corrupt JSON is deleted and reloaded as a miss. Tests cover TTL forwarding,
+  load-once under concurrency, no caching of null or failures, corrupt-JSON self-healing, and
+  auto-configuration conditions plus override.
+
 ## Version notes
 
 - **3.0.0** (released) contains the breaking `DateTimeUtils` contract change and the fail-fast
-  auto-configuration; everything above in "Completed" is part of it.
-- **3.1.0** (planned) is for the open non-breaking items above.
+  auto-configuration; everything in "Completed" except the "Cache abstraction" entry belongs to it.
+- **3.1.0** (planned) is for the open non-breaking items above plus the completed "Cache abstraction"
+  entry (merged after 3.0.0).
 - Moving to Spring Boot 4 stays a separate decision: only `LogSanitizer` and `RedisUtils` need Jackson 3
   adaptation; everything else uses `jakarta.*`, shared by 3 and 4.
-

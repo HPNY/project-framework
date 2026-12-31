@@ -16,12 +16,6 @@
 
 ## 需先决策才能开工
 
-- [ ] **`RedisUtils` 之上的 `CacheService` 抽象**
-  - 需决策：接口边界（`get` / `put` / `evict` / `getOrLoad`？）、是否现在引入 Caffeine / 二级缓存、
-    `RedisUtils` 是继续对外暴露还是退为内部实现。
-  - 完成标准：业务代码只依赖 `CacheService`；有一个可用实现；有测试证明 `getOrLoad` 只加载一次；
-    文档说明两者的取舍。
-
 - [ ] **`framework-test` 模块**
   - 需决策：独立 Maven 模块还是挂在 starter 上的 `test-jar`？Testcontainers 是否作为可选依赖、
     CI 是否运行它？
@@ -134,11 +128,19 @@
 - [x] `traceIdFilter` 可通过 `@ConditionalOnMissingBean(name = "traceIdFilter")` 覆盖
 - [x] 依赖升级：Spring Boot 3.5.16 / Java 17、`bcprov-jdk18on` 1.78.1（`optional`）
 
+### 缓存抽象 —— 已完成
+
+- [x] **`RedisUtils` 之上的 `CacheService` 抽象** —— 接口只保留 `get` / `put` / `evict` / `getOrLoad`；
+  接口放 `framework-core`（纯 Java），实现 `RedisCacheService` 放 starter；不引入 Caffeine / 二级缓存
+  （需要时以自定义 `CacheService` Bean 扩展）；`RedisUtils` 继续公开，作为 Hash/List/Set/ZSet 与
+  `getTemplate()` 的底层入口，业务对象缓存优先用 `CacheService`。`getOrLoad` 的「只加载一次」是单 JVM
+  内的 single-flight 保证；坏 JSON 会删除并按未命中重新加载。测试覆盖 TTL 透传、并发只加载一次、
+  null / 异常不缓存、坏 JSON 自愈、自动装配条件与覆盖。
+
 ## 版本说明
 
-- **3.0.0**（本次发布）包含 `DateTimeUtils` 的破坏性契约变更与快速失败的自动装配；上述「已完成」
-  全部属于它。
-- **3.1.0**（计划）承载上面未勾选的非破坏性事项。
+- **3.0.0**（已发布）包含 `DateTimeUtils` 的破坏性契约变更与快速失败的自动装配；除「缓存抽象」外的
+  上述「已完成」均属于它。
+- **3.1.0**（计划）承载上面未勾选的非破坏性事项，以及已完成的「缓存抽象」（3.0.0 之后合入）。
 - 升级到 Spring Boot 4 仍是独立决策：只有 `LogSanitizer` 与 `RedisUtils` 需要适配 Jackson 3；
   其余代码只用 `jakarta.*`，而 3 与 4 共用同一命名空间。
-

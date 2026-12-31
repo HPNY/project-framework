@@ -9,7 +9,7 @@
 ```text
 project-framework
 ├── framework-core                     # 纯 Java 工具，不依赖 Spring
-│   └── .../core/util
+│   ├── .../core/util
 │       ├── BigDecimalUtils            # 精确小数运算、百分比
 │       ├── DateTimeUtils              # 日期时间解析/格式化/周期边界
 │       ├── IdCardUtils                # 身份证 + 港澳台居民居住证：校验、解析、转换、脱敏
@@ -26,6 +26,8 @@ project-framework
 │       ├── HttpTransportException     # 传输层失败——不是 HTTP 状态码
 │       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3、常量时间比较
 │       └── AesGcmUtils                # AES-GCM 认证加密（随机 IV）
+│   └── .../core/cache
+│       └── CacheService               # 业务对象缓存契约（纯 Java）
 ├── framework-spring-boot-starter      # 自动装配的 Spring Boot Starter
 │   └── .../framework
 │       ├── autoconfigure              # 自动装配入口
@@ -36,6 +38,7 @@ project-framework
 │       ├── validation                 # @InArray、@IdCardValid + ValidationUtils
 │       ├── jackson                    # @Masked 响应字段脱敏
 │       ├── security                   # JwtService 与配置
+│       ├── cache                      # CacheService 实现（RedisCacheService）
 │       ├── redis                      # RedisUtils
 │       └── lock                       # @RequestLock / @RequestKeyParam / Lua 释放
 ├── examples/demo-app                  # 可运行示例，也是脚手架模板
@@ -167,6 +170,7 @@ cd ..\order-service
 | `logging` | `LogSanitizer` | 按字段名脱敏密码、令牌、密钥、身份证、手机号、银行卡等；截断超长内容；文件/流只记录类型或长度 |
 | `logging` | `TraceIdFilter` | 生成/透传安全的 `X-Request-Id`，写入 MDC 与响应头，请求结束恢复 MDC |
 | `security` | `JwtService`、`JwtProperties`、`JwtTokenException` | 配置注入的 HS256 JWT 签发/校验；强制校验签发者、受众、算法、过期与必备声明 |
+| `cache` | `CacheService`、`RedisCacheService` | 业务对象缓存契约（JSON 对象）：`get` / `put` / `evict` / `getOrLoad`；`getOrLoad` 在进程内保证并发只加载一次；自动装配为可选，`RedisUtils` 继续保留给底层命令 |
 | `redis` | `RedisUtils` | 精简后的 Redis 常用操作封装与 Jackson JSON 对象读写 |
 | `lock` | `@RequestLock`、`@RequestKeyParam`、`RequestLockAspect` | Redis SET NX 原子加锁 + Lua 比对锁值释放；参数/嵌套字段生成 key |
 | `validation` | `@InArray` | 限定取值必须落在给定集合；`ignoreCase` 与 `allowBlank` 可配，`allowBlank=false` 时 null 与空白都会被拒绝 |
@@ -270,15 +274,40 @@ framework:
 - 固定使用 HS256 验签，并校验 `iss`、`aud`、`exp`、`sub`、`jti`、`iat`；附加声明不能覆盖这些保留字段。
 - 本服务是**无状态**的：不包含登录接口、刷新令牌、主动吊销与权限控制。需要退出即失效时，请在业务侧用 Redis 维护 `jti` 黑名单，并在统一过滤器/Spring Security 中接入。
 
-### 5.4 Redis 与防重提交
+### 5.4 缓存、Redis 与防重提交
 
 ```java
+@Autowired
+private CacheService cache;
+
+// 写入 JSON 对象，5 分钟后过期（ttl 传 null 表示不过期，但业务数据应尽量设置 TTL）
+cache.put("order:1:snapshot", snapshot, Duration.ofMinutes(5));
+
+// 读取；未命中返回 null
+OrderSnapshot cached = cache.get("order:1:snapshot", OrderSnapshot.class);
+
+// 未命中时加载并写回；同一 key 的并发未命中在本进程内只调用一次 loader
+OrderSnapshot loaded = cache.getOrLoad("order:1:snapshot", OrderSnapshot.class,
+        Duration.ofMinutes(5), () -> orderRepository.load(orderId));
+
+cache.evict("order:1:snapshot");
+```
+
+```java
+// 底层命令仍走 RedisUtils：Hash / List / Set / ZSet、自增，或 getTemplate() 原生命令
 @Autowired
 private RedisUtils redisUtils;
 
 redisUtils.set("order:1:status", "PAID", 30, TimeUnit.MINUTES);
 OrderSnapshot snapshot = redisUtils.getObject("order:1:snapshot", OrderSnapshot.class);
 ```
+
+- 业务对象缓存优先依赖 `CacheService`：它是纯 Java 接口（`framework-core`），实现是 starter 里的
+  `RedisCacheService`。`RedisUtils` 继续公开、不废弃，作为底层命令入口。
+- 缓存值以 JSON 存储，复用 `RedisUtils` 和容器里同一个 `ObjectMapper`；未命中返回 `null`。
+  `getOrLoad` 的“只加载一次”只在**单个 JVM 内**成立，多实例部署时仍可能各自加载一次；
+  框架不提供 Caffeine / 二级缓存，有热点 key 需求时可自定义 `CacheService` Bean 覆盖默认实现。
+- 缓存值无法反序列化时，`get` 抛 `IllegalStateException`；`getOrLoad` 会删除该 key 并按未命中重新加载。
 
 ```java
 @PostMapping("/orders/{orderId}/submit")
@@ -358,7 +387,7 @@ framework:
 ```
 
 - `framework-core`：111 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息、针对真实本地服务的 HTTP 调用）。
-- `framework-spring-boot-starter`：83 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
+- `framework-spring-boot-starter`：97 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、TraceId、JWT 签发校验与篡改检测、缓存抽象（TTL、并发只加载一次、坏 JSON 自愈）、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 

@@ -41,6 +41,7 @@ examples/demo-app（或脚本生成的新业务服务）
 | `ApiLogAspect` | `LogSanitizer` 为**必需**（缺失时快速失败）；AspectJ 可用；`framework.logging.api.enabled` 默认 true |
 | `JwtService` | `framework.jwt.enabled=true`；不存在同类型 Bean |
 | `RedisUtils` | 存在 `StringRedisTemplate`、`ObjectMapper`——Redis 是**可选**的，因此此处安静降级 |
+| `CacheService`（`RedisCacheService`） | 存在 `StringRedisTemplate`、`ObjectMapper`——同上属可选装配；不存在同类型 Bean 时创建，业务可自定义实现覆盖 |
 | `RequestLockAspect` | 存在 `StringRedisTemplate`——同上，属可选装配；AspectJ 可用 |
 | `JsonUtils` | 存在 `ObjectMapper`——**必需依赖**，缺失时快速失败 |
 | `ValidationUtils` | 存在 `Validator`——**必需依赖**，缺失时快速失败 |
@@ -121,6 +122,7 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 | 跳过某个接口日志 | 不标 `@ApiLog`，或 `@ApiLog(args=false, result=false)` |
 | 追加脱敏字段 | `framework.logging.api.extra-sensitive-keys` |
 | 自定义脱敏规则 | 提供自己的 `LogSanitizer` Bean，或替换 `ApiLogAspect` |
+| 自定义缓存实现 | 定义自己的 `CacheService` Bean（如本地 / 两级缓存），框架的 `RedisCacheService` 用 `@ConditionalOnMissingBean` 让位 |
 | 自定义 CORS | 开启属性配置，或自行注册 `WebMvcConfigurer` 并关闭 `framework.web.cors.enabled` |
 | 日志输出到 ELK | 在 logback 增加 Logstash/JSON encoder，保留 MDC 的 `traceId` |
 | 修改日志保存策略 | 直接编辑项目内的 `logback-spring.xml`；Starter 不强制日志配置 |
@@ -132,6 +134,8 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 要求 Java 17+ 与 Spring Boot 3.2+（`jakarta.*` 命名空间）。**不支持 Spring Boot 2.x**；仍在 2.x 的项目请使用 1.0.x 版本线。
 - 分页集成依赖 Spring Data `Page/Pageable`，未引入 JPA 或 MyBatis；使用 MyBatis 时可用 `PageUtils.of(list, total, query)` 组装结果。
 - Redis 封装只覆盖常用子集；高级命令通过 `RedisUtils.getTemplate()` 使用原生模板。
+- `CacheService` 只提供 JSON 对象缓存的最小契约；`getOrLoad` 的“只加载一次”只保证**单个 JVM 内**成立，
+  多实例仍可能各自加载一次。框架不提供 Caffeine / 二级缓存，热点 key 场景请自定义 `CacheService` 实现。
 - `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。
 - JWT 不包含刷新/吊销，Redis 不包含连接重试/熔断；示例不包含数据库访问层。
 - 证件工具只覆盖“结构化证件”：`IdCardUtils` 支持居民身份证（15/18 位）与港澳台居民居住证（18 位，地址码 81/82/83）——它们共用 GB 11643 结构与 MOD 11-2 校验位。护照、通行证等没有校验位、也没有内嵌生日与性别的证件不在 `IdCardUtils` 范围内；`PassportUtils` 仅做护照号的格式与字符集校验，**不能**核验真伪。证件真实性必须由第三方实名核验接口保证。

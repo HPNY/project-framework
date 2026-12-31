@@ -6,6 +6,9 @@ import jakarta.validation.Validator;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.function.Supplier;
+import com.hpny.framework.cache.RedisCacheService;
+import com.hpny.framework.core.cache.CacheService;
 import com.hpny.framework.logging.FrameworkLogProperties;
 import com.hpny.framework.logging.TraceIdFilter;
 import org.junit.jupiter.api.Test;
@@ -14,8 +17,10 @@ import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 class FrameworkAutoConfigurationTest {
 
@@ -92,6 +97,32 @@ class FrameworkAutoConfigurationTest {
                 });
     }
 
+    @Test
+    void registersCacheServiceWhenRedisIsPresent() {
+        runner.withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
+                .run(context -> {
+                    assertThat(context).hasSingleBean(CacheService.class);
+                    assertThat(context.getBean(CacheService.class)).isInstanceOf(RedisCacheService.class);
+                });
+    }
+
+    @Test
+    void doesNotRegisterCacheServiceWithoutRedis() {
+        // 与 RedisUtils 一致：Redis 是可选依赖，缺失时安静降级，而不是让启动失败
+        runner.run(context -> assertThat(context).doesNotHaveBean(CacheService.class));
+    }
+
+    @Test
+    void yieldsToUserDefinedCacheService() {
+        runner.withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
+                .withUserConfiguration(UserCacheServiceConfiguration.class)
+                .run(context -> {
+                    assertThat(context).hasSingleBean(CacheService.class);
+                    assertThat(context.getBean(CacheService.class))
+                            .isSameAs(UserCacheServiceConfiguration.SERVICE);
+                });
+    }
+
     /** 业务自定义的 TraceIdFilter，用于验证覆盖行为。 */
     static class CustomTraceIdFilter extends TraceIdFilter {
         CustomTraceIdFilter() {
@@ -121,6 +152,37 @@ class FrameworkAutoConfigurationTest {
                     new FilterRegistrationBean<>(new CustomTraceIdFilter());
             registration.setName("traceIdFilter");
             return registration;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class UserCacheServiceConfiguration {
+
+        static final CacheService SERVICE = new CacheService() {
+            @Override
+            public <T> T get(String key, Class<T> type) {
+                return null;
+            }
+
+            @Override
+            public <T> void put(String key, T value, Duration ttl) {
+                // 测试替身，无需实现
+            }
+
+            @Override
+            public void evict(String key) {
+                // 测试替身，无需实现
+            }
+
+            @Override
+            public <T> T getOrLoad(String key, Class<T> type, Duration ttl, Supplier<T> loader) {
+                return loader.get();
+            }
+        };
+
+        @Bean
+        CacheService cacheService() {
+            return SERVICE;
         }
     }
 }

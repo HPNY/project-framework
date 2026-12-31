@@ -41,6 +41,7 @@ The entry point is `FrameworkAutoConfiguration`, annotated with `@AutoConfigurat
 | `ApiLogAspect` | `LogSanitizer` is **required** (fails fast when missing); AspectJ present; `framework.logging.api.enabled` defaults to true |
 | `JwtService` | `framework.jwt.enabled=true`; no bean of the same type |
 | `RedisUtils` | `StringRedisTemplate` and `ObjectMapper` present — Redis is **optional**, so this one degrades quietly |
+| `CacheService` (`RedisCacheService`) | `StringRedisTemplate` and `ObjectMapper` present — likewise optional; created when no bean of the same type exists, and consumers may override it with their own implementation |
 | `RequestLockAspect` | `StringRedisTemplate` present — likewise optional; AspectJ available |
 | `JsonUtils` | An `ObjectMapper` is present — a **required** dependency, so a missing one fails fast |
 | `ValidationUtils` | A `Validator` is present — a **required** dependency, so a missing one fails fast |
@@ -121,6 +122,7 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 | Skip logging for an endpoint | Do not annotate with `@ApiLog`, or use `@ApiLog(args=false, result=false)` |
 | Add masking fields | `framework.logging.api.extra-sensitive-keys` |
 | Custom masking rules | Provide your own `LogSanitizer` bean, or replace `ApiLogAspect` |
+| Custom cache implementation | Declare your own `CacheService` bean (e.g. local or two-level cache); the framework's `RedisCacheService` yields via `@ConditionalOnMissingBean` |
 | Custom CORS | Configure the properties, or register your own `WebMvcConfigurer` and set `framework.web.cors.enabled=false` |
 | Ship logs to ELK | Add a Logstash/JSON encoder in logback and keep the `traceId` MDC key |
 | Change log retention | Edit the project's own `logback-spring.xml`; the starter never forces logging configuration |
@@ -132,6 +134,9 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 - Requires Java 17+ and Spring Boot 3.2+ (`jakarta.*` namespace). **Spring Boot 2.x is not supported**; use the 1.0.x line for projects still on 2.x.
 - Pagination integrates with Spring Data `Page`/`Pageable`; no JPA or MyBatis is pulled in. With MyBatis, assemble results with `PageUtils.of(list, total, query)`.
 - The Redis wrapper covers a common subset only; use `RedisUtils.getTemplate()` for anything else.
+- `CacheService` exposes a minimal JSON object-cache contract; `getOrLoad`'s load-once guarantee holds only
+  **within a single JVM** — multiple instances may each load once. No Caffeine / second-level cache is
+  provided; for hot keys, supply your own `CacheService` implementation.
 - `RequestLock` is neither reentrant nor auto-renewed, and is not suitable for long tasks with unpredictable duration that need strong mutual exclusion.
 - JWT has no refresh or revocation; Redis has no connection retry or circuit breaking; the example ships no persistence layer.
 - Document utilities cover **"structured" documents only**: `IdCardUtils` supports the Chinese resident ID (15/18 digits) and the HK/Macau/Taiwan residence permit (18 digits, prefixes 81/82/83) — they share the GB 11643 structure and the MOD 11-2 check digit. Opaque documents with no check digit and no embedded birth date or gender — passports, travel permits — are deliberately out of `IdCardUtils`; `PassportUtils` performs only a format and character-set check and **cannot verify authenticity**. Authenticity must come from a third-party identity-verification service.
