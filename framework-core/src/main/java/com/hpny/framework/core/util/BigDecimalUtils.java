@@ -2,6 +2,9 @@ package com.hpny.framework.core.util;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.Locale;
 
 /**
  * 精确小数运算工具。
@@ -87,6 +90,57 @@ public final class BigDecimalUtils {
     }
 
     /**
+     * 格式化数值：先按四舍五入保留 {@code scale} 位小数，再按需输出千分位或科学计数法。
+     *
+     * <p>小数分隔符与千分位固定使用 {@link Locale#ROOT}（{@code .} 与 {@code ,}），
+     * 不随运行环境的默认区域变化；科学计数法下忽略 {@code grouping}。</p>
+     *
+     * @param value      待格式化数值，不能为 {@code null}
+     * @param scale      小数位数，必须大于等于 0
+     * @param grouping   是否输出千分位分隔符
+     * @param scientific 是否使用科学计数法（如 {@code 1.23E4}）
+     * @return 格式化后的文本
+     */
+    public static String format(BigDecimal value, int scale, boolean grouping, boolean scientific) {
+        require(value, "value");
+        requireScale(scale);
+        StringBuilder pattern = new StringBuilder(scientific ? "0" : (grouping ? "#,##0" : "0"));
+        if (scale > 0) {
+            pattern.append('.');
+            for (int i = 0; i < scale; i++) {
+                pattern.append('0');
+            }
+        }
+        if (scientific) {
+            pattern.append("E0");
+        }
+        DecimalFormat decimalFormat = new DecimalFormat(pattern.toString(),
+                DecimalFormatSymbols.getInstance(Locale.ROOT));
+        decimalFormat.setRoundingMode(RoundingMode.HALF_UP);
+        return decimalFormat.format(value);
+    }
+
+    /**
+     * 格式化数值（不使用科学计数法），等价于
+     * {@code format(value, scale, grouping, false)}。
+     */
+    public static String format(BigDecimal value, int scale, boolean grouping) {
+        return format(value, scale, grouping, false);
+    }
+
+    /**
+     * 把比例格式化为百分比文本：{@code 0.1234}、2 位小数返回 {@code "12.34%"}。
+     *
+     * @param ratio    比例值（1 表示 100%），不能为 {@code null}
+     * @param scale    百分号前的小数位数，必须大于等于 0
+     * @param grouping 是否输出千分位分隔符
+     */
+    public static String formatPercent(BigDecimal ratio, int scale, boolean grouping) {
+        require(ratio, "ratio");
+        return format(ratio.multiply(BigDecimal.valueOf(100)), scale, grouping) + "%";
+    }
+
+    /**
      * 计算百分比数值（不含百分号），例如 1 / 3、保留两位小数返回 33.33。
      */
     public static BigDecimal percent(long numerator, long denominator, int scale) {
@@ -103,7 +157,14 @@ public final class BigDecimalUtils {
      * 计算百分比文本（含百分号），例如 1 / 3、保留两位小数返回 "33.33%"。
      */
     public static String percentText(long numerator, long denominator, int scale) {
-        return percent(numerator, denominator, scale).toPlainString() + "%";
+        return percentText(numerator, denominator, scale, false);
+    }
+
+    /**
+     * 计算百分比文本（含百分号），可选千分位分隔符。
+     */
+    public static String percentText(long numerator, long denominator, int scale, boolean grouping) {
+        return format(percent(numerator, denominator, scale), scale, grouping) + "%";
     }
 
     /**

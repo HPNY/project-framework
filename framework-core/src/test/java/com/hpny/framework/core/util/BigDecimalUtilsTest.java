@@ -68,4 +68,47 @@ class BigDecimalUtilsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> BigDecimalUtils.round((BigDecimal) null, 2));
     }
+
+    @Test
+    void formatsWithGroupingAndFixedScale() {
+        assertEquals("1,234,567.90",
+                BigDecimalUtils.format(new BigDecimal("1234567.895"), 2, true));
+        assertEquals("1234567.90",
+                BigDecimalUtils.format(new BigDecimal("1234567.895"), 2, false));
+        assertEquals("-1,234.57",
+                BigDecimalUtils.format(new BigDecimal("-1234.565"), 2, true));
+        assertEquals("1,235", BigDecimalUtils.format(new BigDecimal("1234.5"), 0, true));
+        assertEquals("0.00", BigDecimalUtils.format(BigDecimal.ZERO, 2, true));
+    }
+
+    @Test
+    void formatsScientificNotationWithSwitch() {
+        assertEquals("1.23E4", BigDecimalUtils.format(new BigDecimal("12345.678"), 2, false, true));
+        assertEquals("1.23E-5", BigDecimalUtils.format(new BigDecimal("0.000012345"), 2, false, true));
+        // 科学计数法忽略 grouping
+        assertEquals("1.23E4", BigDecimalUtils.format(new BigDecimal("12345.678"), 2, true, true));
+        assertEquals("12345.68", BigDecimalUtils.format(new BigDecimal("12345.678"), 2, false, false));
+    }
+
+    @Test
+    void formatsPercentagesWithGrouping() {
+        assertEquals("33.33%", BigDecimalUtils.formatPercent(new BigDecimal("0.3333"), 2, false));
+        assertEquals("12.35%", BigDecimalUtils.formatPercent(new BigDecimal("0.12345"), 2, false));
+        assertEquals("1,234.50%", BigDecimalUtils.formatPercent(new BigDecimal("12.345"), 2, true));
+        assertEquals("1,234,567.00%", BigDecimalUtils.percentText(1234567, 100, 2, true));
+        assertEquals("33.33%", BigDecimalUtils.percentText(1, 3, 2, false));
+        assertEquals("33.33%", BigDecimalUtils.percentText(1, 3, 2));
+    }
+
+    @Test
+    void formattingRejectsNullAndNegativeScale() {
+        assertThrows(IllegalArgumentException.class,
+                () -> BigDecimalUtils.format(null, 2, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> BigDecimalUtils.format(new BigDecimal("1.23"), -1, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> BigDecimalUtils.formatPercent(null, 2, true));
+        assertThrows(ArithmeticException.class,
+                () -> BigDecimalUtils.percentText(1, 0, 2, true));
+    }
 }
