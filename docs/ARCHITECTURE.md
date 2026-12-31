@@ -46,7 +46,7 @@ The entry point is `FrameworkAutoConfiguration`, annotated with `@AutoConfigurat
 | `RequestLockAspect` | `StringRedisTemplate` present — likewise optional; AspectJ available |
 | `JsonUtils` | An `ObjectMapper` is present — a **required** dependency, so a missing one fails fast |
 | `ValidationUtils` | A `Validator` is present — a **required** dependency, so a missing one fails fast |
-| `HttpClient` | No user-defined `HttpClient` bean; built from `framework.http.*` and shared as a singleton (it owns a connection pool and a selector thread) |
+| `HttpClient` | No user-defined `HttpClient` bean; built from `framework.http.*` and shared as a singleton (it owns a connection pool and a selector thread). With `framework.http.logging.enabled=true`, the wrapped `SanitizedHttpClient` is returned |
 
 Auto-configuration runs after `RedisAutoConfiguration` and `JacksonAutoConfiguration` so it can reuse the `StringRedisTemplate` and `ObjectMapper` created by Spring Boot. A consumer project can declare a bean of the same type to override the default implementation.
 
@@ -139,6 +139,7 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
   **within a single JVM** — multiple instances may each load once. No Caffeine / second-level cache is
   provided; for hot keys, supply your own `CacheService` implementation.
 - `@FrameworkRedisTest` in `framework-test` requires a working Docker daemon (locally or in CI); when none is detected the annotated tests are skipped instead of failing. The default image is `redis:7-alpine` and can be overridden with the system property `framework.test.redis.image`.
+- Sanitized outbound HTTP logging only covers calls made through the injected `HttpClient` bean (wrapped by `SanitizedHttpClient` when `framework.http.logging.enabled` is true); `HttpUtils` overloads without a client use the internal `defaultClient()` and bypass the wrapper. Only structured JSON and `x-www-form-urlencoded` bodies are captured; other types are placeholders; bodies over `max-body-length` are skipped entirely. RestTemplate / WebClient / OkHttp are not covered.
 - `RequestLock` is neither reentrant nor auto-renewed, and is not suitable for long tasks with unpredictable duration that need strong mutual exclusion.
 - JWT has no refresh or revocation; Redis has no connection retry or circuit breaking; the example ships no persistence layer.
 - Document utilities cover **"structured" documents only**: `IdCardUtils` supports the Chinese resident ID (15/18 digits) and the HK/Macau/Taiwan residence permit (18 digits, prefixes 81/82/83) — they share the GB 11643 structure and the MOD 11-2 check digit. Opaque documents with no check digit and no embedded birth date or gender — passports, travel permits — are deliberately out of `IdCardUtils`; `PassportUtils` performs only a format and character-set check and **cannot verify authenticity**. Authenticity must come from a third-party identity-verification service.
@@ -150,6 +151,7 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 - The starter uses JUnit 5 + Mockito for Spring behaviour boundaries; unified exception handling is verified with a standalone MockMvc so real status codes and response shapes are asserted.
 - The example uses `@SpringBootTest` + MockMvc to verify auto-configuration, filters, aspects, exception handling and the JWT toggle in real combinations, and captures logs to assert that raw passwords and tokens never appear.
 - `framework-test` provides `@FrameworkRedisTest` (a Testcontainers Redis, skipped automatically without Docker) and `JwtTestFactory` (random-key test JWT factory); the cases in `examples/demo-app` also serve as the scaffold template's test samples.
+- Sanitized outbound HTTP logging is tested with a local `com.sun.net.httpserver.HttpServer` plus a Logback `ListAppender`; tests assert that raw passwords/tokens never appear while the original request body reaches the server untouched, the response is unmodified, and async and failure paths are covered.
 - Every push runs `./mvnw -B clean verify` on a JDK 17/21 matrix in GitHub Actions.
 
 ## 10. MapStruct and Lombok in the scaffold
@@ -160,3 +162,12 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 - Processor order must be **lombok → lombok-mapstruct-binding → mapstruct-processor**, otherwise MapStruct cannot see Lombok-generated getters/setters at compile time. Once `annotationProcessorPaths` is configured, javac runs only the processors listed there, so any other annotation processor must be added to the list too.
 - Sample: `EchoView` (Lombok `@Getter` / `@Setter`) and `EchoMapper` (`@Mapper(componentModel = "spring")`); `EchoMapperIntegrationTest` verifies the generated mapper bean is injectable, maps correctly and never carries `password` / `token`. Other Lombok styles such as `@Builder` rely on the same binding and are not part of the sample.
 - Generated scaffold projects compile `@Mapper` without extra steps; projects that do not want MapStruct / Lombok simply delete the matching dependencies, the `annotationProcessorPaths` block and the sample mapper.
+
+## 11. Sanitized outbound HTTP request/response logging
+
+- Decision: a **bean that wraps the JDK `HttpClient`** (`SanitizedHttpClient extends HttpClient`), not an aspect or a servlet filter. `HttpUtils` methods are static and the JDK `HttpClient` is not a Spring proxy, so Spring AOP cannot intercept them; inbound controller masking is already covered by `@ApiLog` + `LogSanitizer`. When `framework.http.logging.enabled=true` the auto-configuration registers the wrapper as the `HttpClient` bean; when disabled (the default) it returns the plain client, and a user-defined `HttpClient` bean still wins.
+- Sanitization reuses the starter's `LogSanitizer`: `sanitizeJson` parses and recursively masks by field name, `sanitizeForm` parses form parameters and masks by name, and `sanitizeQuery` masks URI query parameters by name; a parse failure yields only a placeholder, never the raw text. `framework-core` remains free of Jackson / Spring.
+- Capture: request bodies are teed by wrapping the `BodyPublisher` (`HttpRequest.newBuilder(request, filter).method(method, tee)`), and response bodies by wrapping the `BodySubscriber` and copying buffers with `duplicate()` in `onNext`; original buffers are never consumed or modified. Both `send` and `sendAsync` are supported.
+- Safety rules: only `application/json` (including `+json`) and `application/x-www-form-urlencoded` are recorded; bodies over `max-body-length` are skipped entirely as `[body too large: >N bytes]`, never truncated before masking; malformed JSON becomes `[unparseable json, length=N]`; non-structured bodies become `[content-type=..., body not logged]`; headers are not logged by default and sensitive headers such as `Authorization`, `Cookie`, `Set-Cookie` and `*token*` are replaced with `***` when `log-headers=true`; failures log only an exception summary without bodies; logging errors never affect the call or its result.
+- Configuration: `framework.http.logging.enabled` (default false), `log-headers` (default false), `log-request-body` / `log-response-body` (default true), `max-body-length` (default 2048 bytes, must be positive).
+- Boundaries: only the injected `HttpClient` bean is covered; the no-client overloads `HttpUtils.get(url)` / `postJson(url, body)` / `postForm(url, form)` use `HttpUtils.defaultClient()` and bypass the wrapper; RestTemplate, WebClient and OkHttp are not covered.

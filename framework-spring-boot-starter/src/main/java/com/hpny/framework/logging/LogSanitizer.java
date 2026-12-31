@@ -20,11 +20,14 @@ import java.io.OutputStream;
 import java.io.Reader;
 import java.io.Writer;
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -143,6 +146,88 @@ public class LogSanitizer {
             prepared.add(special == null ? arg : special);
         }
         return sanitize(prepared);
+    }
+
+    /**
+     * 解析原始 JSON 文本并按字段名脱敏后重新序列化，供 HTTP 请求/响应体等文本日志复用。
+     *
+     * <p>与 {@link #sanitize(Object)} 不同，这里把入参当作 JSON 文本解析而不是字符串值；
+     * 解析失败时不会输出原文，只返回固定占位符，避免把可能含敏感字段的坏 JSON 直接写进日志。</p>
+     */
+    public String sanitizeJson(String json) {
+        if (json == null) {
+            return "null";
+        }
+        try {
+            JsonNode tree = objectMapper.readTree(json);
+            if (tree == null || tree.isMissingNode()) {
+                return "null";
+            }
+            tree = mask(tree, 0, new int[]{0});
+            return truncate(objectMapper.writeValueAsString(tree));
+        } catch (Exception ex) {
+            return "[unparseable json, length=" + json.length() + "]";
+        }
+    }
+
+    /**
+     * 解析 {@code application/x-www-form-urlencoded} 文本并按参数名脱敏，输出脱敏后的 JSON 对象。
+     */
+    public String sanitizeForm(String form) {
+        if (form == null) {
+            return "null";
+        }
+        try {
+            Map<String, String> masked = new LinkedHashMap<>();
+            if (!form.isEmpty()) {
+                for (String pair : form.split("&", -1)) {
+                    if (pair.isEmpty()) {
+                        continue;
+                    }
+                    int eq = pair.indexOf('=');
+                    String rawName = eq >= 0 ? pair.substring(0, eq) : pair;
+                    String rawValue = eq >= 0 ? pair.substring(eq + 1) : "";
+                    String name = URLDecoder.decode(rawName, StandardCharsets.UTF_8);
+                    String value = URLDecoder.decode(rawValue, StandardCharsets.UTF_8);
+                    masked.put(name, isSensitiveKey(name) ? MASK : value);
+                }
+            }
+            return truncate(objectMapper.writeValueAsString(masked));
+        } catch (Exception ex) {
+            return "[unparseable form, length=" + form.length() + "]";
+        }
+    }
+
+    /**
+     * 对 URI 的原始 query 字符串按参数名脱敏；敏感参数的值整体替换为 {@code ***}，
+     * 其它参数保持原样。无法解码时不输出原文。
+     */
+    public String sanitizeQuery(String rawQuery) {
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return "";
+        }
+        try {
+            StringBuilder result = new StringBuilder();
+            for (String pair : rawQuery.split("&", -1)) {
+                if (pair.isEmpty()) {
+                    continue;
+                }
+                int eq = pair.indexOf('=');
+                String rawName = eq >= 0 ? pair.substring(0, eq) : pair;
+                String name = URLDecoder.decode(rawName, StandardCharsets.UTF_8);
+                if (result.length() > 0) {
+                    result.append('&');
+                }
+                if (isSensitiveKey(name)) {
+                    result.append(name).append('=').append(MASK);
+                } else {
+                    result.append(pair);
+                }
+            }
+            return result.toString();
+        } catch (Exception ex) {
+            return "[unparseable query]";
+        }
     }
 
     public boolean isSensitiveKey(String key) {

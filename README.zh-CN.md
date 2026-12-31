@@ -180,7 +180,7 @@ cd ..\order-service
 | `validation` | `@IdCardValid` | 声明式证件号校验，委托给 `IdCardUtils`，规则不会两处漂移 |
 | `validation` | `ValidationUtils` | 编程式校验，**支持分组**；`validate` 抛出的 `BusinessException` 消息与 `GlobalExceptionHandler` 保持同一格式（`字段: 提示; ...`），`violations` 返回原始集合供自行处理 |
 | `json` | `JsonUtils` | JSON 统一入口；注入容器里**唯一**的 `ObjectMapper`，因此与 `RedisUtils` 完全一致，不会退化成另一套日期/空值/未知字段策略 |
-| `http` | `FrameworkHttpProperties`、`HttpClient` Bean | 由 `framework.http.*` 配置的共享连接池客户端。配置里只放**客户端层面**的项（`connect-timeout`、`follow-redirects`）——请求超时与重试次数留在调用处，因为"配了却不生效"比不配更糟 |
+| `http` | `FrameworkHttpProperties`、`HttpClient` Bean、`SanitizedHttpClient` | 由 `framework.http.*` 配置的共享连接池客户端。配置里只放**客户端层面**的项（`connect-timeout`、`follow-redirects`）——请求超时与重试次数留在调用处，因为"配了却不生效"比不配更糟。开启 `framework.http.logging.enabled=true` 时，`HttpClient` Bean 会被 `SanitizedHttpClient` 装饰，记录脱敏后的出站请求/响应日志 |
 | `jackson` | `@Masked` + `MaskType` | 在 **API 响应**中脱敏字段（`ALL` / `MOBILE` / `ID_CARD`）；不修改原对象的值，同一实体仍可用于持久化 |
 
 ### 4.3 framework-test
@@ -389,6 +389,37 @@ class JwtServiceTest {
 - `JwtTestFactory` 每次生成新的随机密钥；需要把密钥注入 Spring 上下文时，先取一次 `randomSecret()` 保存到变量，再交给 `@DynamicPropertySource`。
 - Testcontainers 是 `framework-test` 的普通依赖（不是 `optional`），使用方无需额外添加；本模块只在 test scope 使用，不会进入生产包。
 
+### 5.7 出站 HTTP 请求/响应脱敏日志
+
+```yaml
+framework:
+  http:
+    logging:
+      enabled: true
+```
+
+```java
+@Autowired
+private HttpClient httpClient;
+
+// 必须使用注入的 httpClient；不传 client 的重载内部使用 HttpUtils.defaultClient()，不经过脱敏日志
+HttpResult result = HttpUtils.postJson(httpClient, "https://api.example.com/orders",
+        "{\"orderId\":1,\"password\":\"secret\"}");
+```
+
+日志形如：
+
+```text
+http_call outcome=success method=POST uri=https://api.example.com/orders?token=*** elapsedMs=128 status=200 reqBody={"orderId":1,"password":"***"} respBody={"accessToken":"***"}
+```
+
+- 仅在 `framework.http.logging.enabled=true` 时启用（默认关闭）；开启后自动装配的 `HttpClient` Bean 是 `SanitizedHttpClient` 装饰器，业务代码无需改动，同步与 `sendAsync` 均生效。
+- **只覆盖通过注入的 `HttpClient` Bean 发起的调用**。`HttpUtils.get(url)` / `postJson(url, body)` / `postForm(url, form)` 这些不传 client 的重载内部使用 `HttpUtils.defaultClient()`，不会经过脱敏日志；需要日志时请改用 `HttpUtils.get(httpClient, url)` 等带 client 参数的重载。RestTemplate、WebClient、OkHttp 等其它客户端不在覆盖范围内。
+- 只记录脱敏后的结构化类型：`application/json`（含 `+json`）与 `application/x-www-form-urlencoded`；`text/plain`、XML、multipart、二进制只记录 `[content-type=..., body not logged]`。
+- 请求体/响应体超过 `max-body-length` 时整体放弃记录，只写 `[body too large: >N bytes]`——绝不先截断再脱敏；损坏的 JSON 只写 `[unparseable json, length=N]`。
+- URI 的 query 按参数名脱敏（`token=***` 等）；请求/响应头默认不记录，`log-headers=true` 时 `Authorization`、`Cookie`、`Set-Cookie`、`*token*` 等敏感头整体替换为 `***`。
+- 传输层异常不吞、不改异常类型，只额外记一条 `http_call outcome=error` 摘要，不包含请求体/响应体；日志构建失败不会影响调用结果。
+
 ## 6. 配置项
 
 ```yaml
@@ -419,6 +450,15 @@ framework:
     audience: web
     expiration: 12h
     clock-skew: 30s                          # 0–300 秒
+  http:
+    connect-timeout: 3s                      # 建立连接超时
+    follow-redirects: false                  # 不跟随重定向
+    logging:
+      enabled: false                         # 默认关闭：出站 HTTP 调用脱敏日志
+      log-headers: false                     # 默认不记录请求/响应头
+      log-request-body: true                 # 仅记录 JSON / x-www-form-urlencoded
+      log-response-body: true
+      max-body-length: 2048                  # 超过即整体不记录 body
 ```
 
 补充说明：
@@ -426,6 +466,7 @@ framework:
 - CORS 默认不注册；启用时必须提供明确的 `allowed-origin-patterns`。当 `allow-credentials=true` 时，禁止使用 `*`，否则启动报错。
 - `framework.logging.api.enabled=false` 时不注册访问日志切面；`framework.logging.trace-id.enabled=false` 时不注册追踪过滤器。
 - 参数、结果长度超过 `max-payload-length` 时截断并追加截断标记。
+- `framework.http.logging.enabled=true` 时 `HttpClient` Bean 是 `SanitizedHttpClient` 装饰器；业务自定义的 `HttpClient` Bean 仍优先生效（可用 `SanitizedHttpClient` 自行包装）。
 - 自定义 `Code`/`Message` 契约或响应字段时，可提供自己的 Bean，框架 Bean 均带 `@ConditionalOnMissingBean` 并让位。**唯一例外是 `traceIdFilter`**：请设置 `framework.logging.trace-id.enabled=false` 后自行注册，以便自行控制过滤器顺序。
 - 更多扩展点、请求链路和限制见 [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md)（英文版：[ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
 
@@ -440,7 +481,7 @@ framework:
 ```
 
 - `framework-core`：111 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息、针对真实本地服务的 HTTP 调用）。
-- `framework-spring-boot-starter`：97 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、TraceId、JWT 签发校验与篡改检测、缓存抽象（TTL、并发只加载一次、坏 JSON 自愈）、Redis、CORS、防重提交锁与锁 key 生成等）。
+- `framework-spring-boot-starter`：112 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、出站 HTTP 脱敏日志（JSON/form/query/header、大 body、坏 JSON、非结构化 body、异步、异常、开关）、TraceId、JWT 签发校验与篡改检测、缓存抽象（TTL、并发只加载一次、坏 JSON 自愈）、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `framework-test`：6 个测试（JWT 测试工厂的随机密钥、签发与跨实例拒绝校验；`@FrameworkRedisTest` 的注解组合与容器 Bean 注册）。
 - `examples/demo-app`：11 个测试（其中 `@FrameworkRedisTest` 的 2 个需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景、`JwtTestFactory` 示例与 Lombok + MapStruct 映射）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。

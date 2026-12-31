@@ -114,4 +114,47 @@ class LogSanitizerTest {
         assertFalse(arguments.contains("should-not-appear"));
         assertFalse(arguments.contains("SECRET-FILE-CONTENT"));
     }
+
+    @Test
+    void sanitizeJsonParsesAndMasksNestedFieldsWithoutLeakingRawText() {
+        String json = "{\"username\":\"alice\",\"password\":\"raw-secret\","
+                + "\"nested\":{\"accessToken\":\"tok-123\",\"note\":\"ok\"}}";
+
+        String result = sanitizer.sanitizeJson(json);
+
+        assertTrue(result.contains("\"username\":\"alice\""));
+        assertTrue(result.contains("\"password\":\"***\""));
+        assertTrue(result.contains("\"accessToken\":\"***\""));
+        assertTrue(result.contains("\"note\":\"ok\""));
+        assertFalse(result.contains("raw-secret"));
+        assertFalse(result.contains("tok-123"));
+
+        String broken = sanitizer.sanitizeJson("{\"password\":\"broken-secret\"");
+        assertTrue(broken.startsWith("[unparseable json, length="));
+        assertFalse(broken.contains("broken-secret"));
+    }
+
+    @Test
+    void sanitizeFormAndQueryMaskSensitiveParameters() {
+        String form = "username=alice&password=p%40ss&token=abc&remark=hello+world";
+
+        String formResult = sanitizer.sanitizeForm(form);
+
+        assertTrue(formResult.contains("\"username\":\"alice\""));
+        assertTrue(formResult.contains("\"password\":\"***\""));
+        assertTrue(formResult.contains("\"token\":\"***\""));
+        assertTrue(formResult.contains("\"remark\":\"hello world\""));
+        assertFalse(formResult.contains("p@ss"));
+        assertFalse(formResult.contains("abc"));
+
+        String query = sanitizer.sanitizeQuery("token=abc&name=alice&access_token=xyz&password");
+        assertEquals("token=***&name=alice&access_token=***&password=***", query);
+        assertFalse(query.contains("abc"));
+        assertFalse(query.contains("xyz"));
+
+        String broken = sanitizer.sanitizeQuery("bad%ZZname=value");
+        assertEquals("[unparseable query]", broken);
+        // 参数名敏感时不解码值，即使值本身编码非法也直接掩盖
+        assertEquals("token=***", sanitizer.sanitizeQuery("token=%E0%A4%A"));
+    }
 }

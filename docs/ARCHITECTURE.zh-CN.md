@@ -46,7 +46,7 @@ examples/demo-app（或脚本生成的新业务服务）
 | `RequestLockAspect` | 存在 `StringRedisTemplate`——同上，属可选装配；AspectJ 可用 |
 | `JsonUtils` | 存在 `ObjectMapper`——**必需依赖**，缺失时快速失败 |
 | `ValidationUtils` | 存在 `Validator`——**必需依赖**，缺失时快速失败 |
-| `HttpClient` | 不存在用户自定义的 `HttpClient` Bean 时创建；由 `framework.http.*` 配置，并作为单例共享（它持有连接池与选择器线程） |
+| `HttpClient` | 不存在用户自定义的 `HttpClient` Bean 时创建；由 `framework.http.*` 配置，并作为单例共享（它持有连接池与选择器线程）。`framework.http.logging.enabled=true` 时返回包装后的 `SanitizedHttpClient` |
 
 自动装配排在 `RedisAutoConfiguration` 和 `JacksonAutoConfiguration` 之后，确保可以复用 Boot 创建的 `StringRedisTemplate` 与 `ObjectMapper`。业务项目可以声明同类型 Bean 覆盖默认实现。
 
@@ -138,6 +138,7 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - `CacheService` 只提供 JSON 对象缓存的最小契约；`getOrLoad` 的“只加载一次”只保证**单个 JVM 内**成立，
   多实例仍可能各自加载一次。框架不提供 Caffeine / 二级缓存，热点 key 场景请自定义 `CacheService` 实现。
 - `framework-test` 的 `@FrameworkRedisTest` 需要可用的 Docker（本机或 CI）；检测不到 Docker 时相关测试自动跳过而不是失败。默认镜像为 `redis:7-alpine`，可用系统属性 `framework.test.redis.image` 覆盖。
+- 出站 HTTP 脱敏日志只覆盖通过注入的 `HttpClient` Bean 发起的调用（开启 `framework.http.logging.enabled` 时由 `SanitizedHttpClient` 包装）；`HttpUtils` 不传 client 的重载使用内部 `defaultClient()`，不经过包装；只结构化记录 JSON 与 `x-www-form-urlencoded` 类型的 body，其它类型只记占位；超过 `max-body-length` 整体不记录；不覆盖 RestTemplate / WebClient / OkHttp。
 - `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。
 - JWT 不包含刷新/吊销，Redis 不包含连接重试/熔断；示例不包含数据库访问层。
 - 证件工具只覆盖“结构化证件”：`IdCardUtils` 支持居民身份证（15/18 位）与港澳台居民居住证（18 位，地址码 81/82/83）——它们共用 GB 11643 结构与 MOD 11-2 校验位。护照、通行证等没有校验位、也没有内嵌生日与性别的证件不在 `IdCardUtils` 范围内；`PassportUtils` 仅做护照号的格式与字符集校验，**不能**核验真伪。证件真实性必须由第三方实名核验接口保证。
@@ -149,6 +150,7 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - Starter 用 JUnit 5 + Mockito 测试 Spring 行为边界；统一异常处理用独立 MockMvc 验证真实状态码与响应结构。
 - 示例工程用 `@SpringBootTest` + MockMvc 验证自动装配、过滤器、切面、异常处理、JWT 开关的真实组合，并捕获日志断言未出现原始密码/令牌。
 - `framework-test` 提供 `@FrameworkRedisTest`（Testcontainers 真实 Redis，无 Docker 时自动跳过）与 `JwtTestFactory`（随机密钥的测试 JWT 工厂）；`examples/demo-app` 中的用例同时作为脚手架模板的测试样例。
+- 出站 HTTP 脱敏日志用本地 `com.sun.net.httpserver.HttpServer` 与 Logback `ListAppender` 捕获日志，断言原始密码/令牌不出现，同时验证请求体原样送达服务端、响应未被修改、异步与失败路径。
 - 脚手架脚本通过生成 `order-service` 并运行其测试完成验证。
 
 ## 10. 脚手架中的 MapStruct 与 Lombok
@@ -159,3 +161,12 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 处理器顺序必须为 **lombok → lombok-mapstruct-binding → mapstruct-processor**，否则 MapStruct 在编译期看不到 Lombok 生成的 getter/setter。配置 `annotationProcessorPaths` 后 javac 只运行其中列出的处理器，新增其它注解处理器必须一并加入。
 - 示例：`EchoView`（Lombok `@Getter` / `@Setter`）与 `EchoMapper`（`@Mapper(componentModel = "spring")`），`EchoMapperIntegrationTest` 验证生成的 Mapper Bean 可注入、映射正确且不包含 `password` / `token`。`@Builder` 等其它 Lombok 写法依赖同一个 binding，不在示例范围内。
 - 生成的脚手架项目不需要额外步骤即可编译 `@Mapper`；不需要 MapStruct / Lombok 的项目删除对应依赖、`annotationProcessorPaths` 与示例 Mapper 即可。
+
+## 11. 出站 HTTP 请求/响应脱敏日志
+
+- 决策：采用 **Bean + 包装 JDK `HttpClient`**（`SanitizedHttpClient extends HttpClient`），而不是切面或 Servlet 过滤器。`HttpUtils` 是静态方法、JDK `HttpClient` 不是 Spring 代理，Spring AOP 拦截不到；入站 Controller 的脱敏日志已由 `@ApiLog` + `LogSanitizer` 覆盖。包装器由自动装配在 `framework.http.logging.enabled=true` 时注册为 `HttpClient` Bean，默认关闭时返回普通客户端，业务自定义的 `HttpClient` Bean 仍可覆盖。
+- 脱敏复用 starter 的 `LogSanitizer`：`sanitizeJson` 解析后按字段名递归脱敏，`sanitizeForm` 解析表单并按参数名脱敏，`sanitizeQuery` 对 URI query 的参数名脱敏；解析失败只输出占位符，不回显原文。`framework-core` 仍不依赖 Jackson / Spring。
+- 捕获方式：请求体通过包装 `BodyPublisher` 旁路复制字节（`HttpRequest.newBuilder(request, filter).method(method, tee)`），响应体通过包装 `BodySubscriber` 在 `onNext` 中用 `duplicate()` 复制，不消费、不修改原始缓冲区；`send` 与 `sendAsync` 都支持。
+- 安全规则：只记录 `application/json`（含 `+json`）和 `application/x-www-form-urlencoded`；body 超过 `max-body-length` 整体放弃（`[body too large: >N bytes]`），不先截断再脱敏；损坏 JSON 记 `[unparseable json, length=N]`；非结构化 body 记 `[content-type=..., body not logged]`；请求/响应头默认不记录，`log-headers=true` 时 `Authorization`、`Cookie`、`Set-Cookie`、`*token*` 等敏感头替换为 `***`；出错只记异常摘要，不含 body；日志构建失败不影响调用与返回结果。
+- 配置：`framework.http.logging.enabled`（默认 false）、`log-headers`（默认 false）、`log-request-body` / `log-response-body`（默认 true）、`max-body-length`（默认 2048 字节，必须大于 0）。
+- 边界：只覆盖注入的 `HttpClient` Bean；`HttpUtils.get(url)` / `postJson(url, body)` / `postForm(url, form)` 无 client 重载内部使用 `HttpUtils.defaultClient()`，不经过包装；RestTemplate、WebClient、OkHttp 不覆盖。

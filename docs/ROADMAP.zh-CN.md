@@ -66,12 +66,6 @@
     强制传递给每个使用方。先评估影响，再把可选的改为 `optional`。
   - 完成标准：给出影响说明（使用方会受何影响）、完成标记，并有测试证明非 Web 应用不依赖它们也能启动。
 
-- [ ] **HTTP 请求/响应脱敏**
-  - `framework-core` 不依赖 Jackson/Spring，因此日志脱敏必须在 starter 侧做：一个复用 `LogSanitizer`
-    的观察者/钩子。
-  - 需决策：做成 Bean、切面，还是包装 JDK `HttpClient`？需要明确。
-  - 完成标准：被捕获的日志中不出现原始密码/令牌，并由测试证明。
-
 ## 已否决 —— 没有新证据不要重开
 
 - [x] **不自建 `StringUtils`** —— Java 17 已有 `isBlank` / `strip` / `repeat`；starter 直接用 Spring 的
@@ -147,11 +141,22 @@
   `EchoMapperIntegrationTest`；实测生成的新项目无需额外步骤即可编译并运行测试，详见
   `docs/ARCHITECTURE.*` 第 10 节。
 
+### 出站 HTTP 脱敏 —— 已完成
+
+- [x] **HTTP 请求/响应脱敏** —— 采用 Bean + 包装 JDK `HttpClient`：`SanitizedHttpClient` 在
+  `framework.http.logging.enabled=true` 时由自动装配注册为 `HttpClient` Bean（默认关闭，业务自定义
+  Bean 仍可覆盖），复用 starter 的 `LogSanitizer`（新增 `sanitizeJson` / `sanitizeForm` /
+  `sanitizeQuery`）。只记录 JSON 与 `x-www-form-urlencoded` body，超过 `max-body-length` 整体放弃，
+  请求/响应头默认不记录，敏感头替换为 `***`；同步/异步都覆盖，日志失败不影响调用。已用本地
+  HttpServer + Logback 捕获日志证明日志中不出现原始密码/令牌（11 个 `SanitizedHttpClientTest` +
+  2 个 `LogSanitizerTest` + 2 个自动装配测试）。边界：只覆盖注入的 `HttpClient` Bean，
+  `HttpUtils` 不传 client 的重载使用内部 `defaultClient()` 不经过包装。详见 `docs/ARCHITECTURE.*` 第 11 节。
+
 ## 版本说明
 
 - **3.0.0**（已发布）包含 `DateTimeUtils` 的破坏性契约变更与快速失败的自动装配；除「缓存抽象」「测试支持」
-  「映射与 Lombok」外的上述「已完成」均属于它。
+  「映射与 Lombok」「出站 HTTP 脱敏」外的上述「已完成」均属于它。
 - **3.1.0**（计划）承载上面未勾选的非破坏性事项，以及已完成的「缓存抽象」「测试支持」「映射与 Lombok」
-  （3.0.0 之后合入）。
+  「出站 HTTP 脱敏」（3.0.0 之后合入）。
 - 升级到 Spring Boot 4 仍是独立决策：只有 `LogSanitizer` 与 `RedisUtils` 需要适配 Jackson 3；
   其余代码只用 `jakarta.*`，而 3 与 4 共用同一命名空间。

@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.function.Supplier;
 import com.hpny.framework.cache.RedisCacheService;
 import com.hpny.framework.core.cache.CacheService;
+import com.hpny.framework.http.SanitizedHttpClient;
 import com.hpny.framework.logging.FrameworkLogProperties;
 import com.hpny.framework.logging.TraceIdFilter;
 import org.junit.jupiter.api.Test;
@@ -94,6 +95,23 @@ class FrameworkAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasSingleBean(HttpClient.class);
                     assertThat(context.getBean(HttpClient.class)).isSameAs(UserHttpClientConfiguration.CLIENT);
+                });
+    }
+
+    @Test
+    void httpClientIsNotSanitizedByDefault() {
+        runner.run(context -> {
+            assertThat(context).hasSingleBean(HttpClient.class);
+            assertThat(context.getBean(HttpClient.class)).isNotInstanceOf(SanitizedHttpClient.class);
+        });
+    }
+
+    @Test
+    void registersSanitizedHttpClientWhenLoggingEnabled() {
+        runner.withPropertyValues("framework.http.logging.enabled=true")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(HttpClient.class);
+                    assertThat(context.getBean(HttpClient.class)).isInstanceOf(SanitizedHttpClient.class);
                 });
     }
 

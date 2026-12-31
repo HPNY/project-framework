@@ -5,6 +5,7 @@ import com.hpny.framework.cache.RedisCacheService;
 import com.hpny.framework.core.cache.CacheService;
 import com.hpny.framework.core.util.HttpUtils;
 import com.hpny.framework.http.FrameworkHttpProperties;
+import com.hpny.framework.http.SanitizedHttpClient;
 import com.hpny.framework.json.JsonUtils;
 import com.hpny.framework.logging.ApiLogAspect;
 import com.hpny.framework.logging.FrameworkLogProperties;
@@ -139,8 +140,12 @@ public class FrameworkAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    public HttpClient httpClient(FrameworkHttpProperties properties) {
-        return HttpUtils.newClient(properties.getConnectTimeout(), properties.isFollowRedirects());
+    public HttpClient httpClient(FrameworkHttpProperties properties, LogSanitizer sanitizer) {
+        HttpClient delegate = HttpUtils.newClient(properties.getConnectTimeout(), properties.isFollowRedirects());
+        if (!properties.getLogging().isEnabled()) {
+            return delegate;
+        }
+        return new SanitizedHttpClient(delegate, sanitizer, properties.getLogging());
     }
 
     @Bean

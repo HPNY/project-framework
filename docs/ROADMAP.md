@@ -75,12 +75,6 @@ Current release target: the items below are for **3.1.0** (non-breaking) unless 
   - Done means: an impact note listing what changes for consumers, the dependencies marked optional,
     and a consumer-side test proving a non-web app starts without them.
 
-- [ ] **HTTP request/response masking**
-  - `framework-core` has no Jackson/Spring, so masking logged request/response bodies must live in the
-    starter: an observer/hook that reuses `LogSanitizer`.
-  - Decision needed: is this a bean, an aspect, or a JDK `HttpClient` wrapper? Keep it explicit.
-  - Done means: a logged exchange never contains a raw password/token, proven by a captured-log test.
-
 ## Rejected — do not reopen without new evidence
 
 - [x] **Do not write our own `StringUtils`** — Java 17 already has `isBlank` / `strip` / `repeat`; the
@@ -165,12 +159,25 @@ Current release target: the items below are for **3.1.0** (non-breaking) unless 
   (`@Mapper(componentModel = "spring")`) and `EchoMapperIntegrationTest`. A freshly generated project was
   verified to compile and test with no extra steps; see section 10 of `docs/ARCHITECTURE.md`.
 
+### Outbound HTTP masking — completed
+
+- [x] **HTTP request/response masking** — implemented as a bean wrapping the JDK `HttpClient`:
+  `SanitizedHttpClient` is registered as the `HttpClient` bean when `framework.http.logging.enabled=true`
+  (off by default; a user-defined bean still wins), reusing the starter's `LogSanitizer` (new
+  `sanitizeJson` / `sanitizeForm` / `sanitizeQuery`). Only JSON and `x-www-form-urlencoded` bodies are
+  recorded; bodies over `max-body-length` are skipped entirely; headers are not logged by default and
+  sensitive headers are replaced with `***`. Both `send` and `sendAsync` are covered, and logging
+  failures never affect calls. Local HttpServer + Logback captured-log tests prove that raw
+  passwords/tokens never appear (11 `SanitizedHttpClientTest` + 2 `LogSanitizerTest` + 2 auto-config
+  tests). Boundary: only the injected `HttpClient` bean is covered; `HttpUtils` overloads without a
+  client use the internal `defaultClient()` and bypass the wrapper. See section 11 of `docs/ARCHITECTURE.md`.
+
 ## Version notes
 
 - **3.0.0** (released) contains the breaking `DateTimeUtils` contract change and the fail-fast
   auto-configuration; everything in "Completed" except "Cache abstraction", "Test support" and
-  "Mapping and Lombok" belongs to it.
+  "Mapping and Lombok", "Outbound HTTP masking" belongs to it.
 - **3.1.0** (planned) is for the open non-breaking items above plus the completed "Cache abstraction",
-  "Test support" and "Mapping and Lombok" entries (merged after 3.0.0).
+  "Test support", "Mapping and Lombok" and "Outbound HTTP masking" entries (merged after 3.0.0).
 - Moving to Spring Boot 4 stays a separate decision: only `LogSanitizer` and `RedisUtils` need Jackson 3
   adaptation; everything else uses `jakarta.*`, shared by 3 and 4.

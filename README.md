@@ -180,7 +180,7 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | `validation` | `@IdCardValid` | Declarative ID/residence-permit validation; delegates to `IdCardUtils`, so the rules never drift apart |
 | `validation` | `ValidationUtils` | Programmatic validation with **group support**; `validate` throws `BusinessException` carrying the same `field: message` format as `GlobalExceptionHandler`, and `violations` returns the raw set for custom handling |
 | `json` | `JsonUtils` | Single entry point for JSON; injects the container's **one** `ObjectMapper`, so it is byte-for-byte consistent with `RedisUtils` and cannot drift into a different date/null/unknown-field policy |
-| `http` | `FrameworkHttpProperties`, `HttpClient` bean | A shared, pooled client configured by `framework.http.*`. Only client-level settings live in config (`connect-timeout`, `follow-redirects`) — per-request timeout and retry count stay at the call site, because a setting in config that never takes effect is worse than no setting |
+| `http` | `FrameworkHttpProperties`, `HttpClient` bean, `SanitizedHttpClient` | A shared, pooled client configured by `framework.http.*`. Only client-level settings live in config (`connect-timeout`, `follow-redirects`) — per-request timeout and retry count stay at the call site, because a setting in config that never takes effect is worse than no setting. With `framework.http.logging.enabled=true`, the `HttpClient` bean is decorated by `SanitizedHttpClient`, which logs sanitized outbound request/response exchanges |
 | `jackson` | `@Masked` + `MaskType` | Masks a field **in the API response** (`ALL` / `MOBILE` / `ID_CARD`); the value is never mutated, so the same entity can still be persisted |
 
 ### 4.3 framework-test
@@ -392,6 +392,37 @@ class JwtServiceTest {
 - `JwtTestFactory` generates a new random secret on every call. To inject the secret into a Spring context, capture one `randomSecret()` in a variable first and pass it to `@DynamicPropertySource`.
 - Testcontainers is a regular dependency of `framework-test` (not `optional`), so consumers add nothing else. Because the module is used in test scope only, it never enters production artifacts.
 
+### 5.7 Sanitized outbound HTTP request/response logging
+
+```yaml
+framework:
+  http:
+    logging:
+      enabled: true
+```
+
+```java
+@Autowired
+private HttpClient httpClient;
+
+// Use the injected httpClient; overloads without a client use HttpUtils.defaultClient() and bypass the logging wrapper
+HttpResult result = HttpUtils.postJson(httpClient, "https://api.example.com/orders",
+        "{\"orderId\":1,\"password\":\"secret\"}");
+```
+
+A log line looks like:
+
+```text
+http_call outcome=success method=POST uri=https://api.example.com/orders?token=*** elapsedMs=128 status=200 reqBody={"orderId":1,"password":"***"} respBody={"accessToken":"***"}
+```
+
+- Enabled only by `framework.http.logging.enabled=true` (off by default). When enabled, the auto-configured `HttpClient` bean is the `SanitizedHttpClient` decorator; business code does not change, and both `send` and `sendAsync` are covered.
+- **Only calls made through the injected `HttpClient` bean are covered.** The no-client overloads `HttpUtils.get(url)` / `postJson(url, body)` / `postForm(url, form)` use `HttpUtils.defaultClient()` internally and bypass the logging wrapper; use `HttpUtils.get(httpClient, url)` and friends when logs are needed. RestTemplate, WebClient and OkHttp are out of scope.
+- Only structured types are logged after sanitization: `application/json` (including `+json`) and `application/x-www-form-urlencoded`. `text/plain`, XML, multipart and binary bodies are only recorded as `[content-type=..., body not logged]`.
+- Request/response bodies larger than `max-body-length` are skipped as a whole and recorded as `[body too large: >N bytes]` — never truncated before sanitization. Malformed JSON is recorded as `[unparseable json, length=N]`.
+- Query parameters in the URI are masked by name (`token=***` etc.); request/response headers are not logged by default, and with `log-headers=true` sensitive headers such as `Authorization`, `Cookie`, `Set-Cookie` and `*token*` are replaced with `***`.
+- Transport exceptions are never swallowed or re-typed; a separate `http_call outcome=error` summary is logged without bodies, and any logging failure never affects the call result.
+
 ## 6. Configuration
 
 ```yaml
@@ -422,6 +453,15 @@ framework:
     audience: web
     expiration: 12h
     clock-skew: 30s                          # 0-300 seconds
+  http:
+    connect-timeout: 3s                      # connect timeout
+    follow-redirects: false                  # do not follow redirects
+    logging:
+      enabled: false                         # off by default: sanitized outbound HTTP logging
+      log-headers: false                     # request/response headers not logged by default
+      log-request-body: true                 # JSON / x-www-form-urlencoded only
+      log-response-body: true
+      max-body-length: 2048                  # bodies over this size are skipped entirely
 ```
 
 Notes:
@@ -429,6 +469,7 @@ Notes:
 - CORS is not registered by default; when enabled you must set `allowed-origin-patterns`, and `*` is rejected when `allow-credentials=true` (startup fails).
 - `framework.logging.api.enabled=false` skips registering the access-log aspect; `framework.logging.trace-id.enabled=false` skips the tracing filter.
 - Arguments and results longer than `max-payload-length` are truncated with a marker appended.
+- With `framework.http.logging.enabled=true`, the `HttpClient` bean is a `SanitizedHttpClient` decorator; a user-defined `HttpClient` bean still wins (wrap it with `SanitizedHttpClient` yourself).
 - To replace the unified response or exception handling, declare your own bean: every framework bean carries `@ConditionalOnMissingBean` and yields. The single exception is `traceIdFilter` — set `framework.logging.trace-id.enabled=false` and register your own filter to keep control of ordering.
 - See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for extension points, the request pipeline and limits. A Chinese version is available at [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md).
 
@@ -443,7 +484,7 @@ For remaining improvements and their priority, see [docs/ROADMAP.md](docs/ROADMA
 ```
 
 - `framework-core`: 111 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings, stream IO and length guards, classpath resources, runtime/system info, HTTP calls against a real local server).
-- `framework-spring-boot-starter`: 97 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, shared HTTP client bean and its override, TraceId, JWT issuing/validation and tamper detection, cache abstraction (TTL, load-once under concurrency, corrupt-JSON self-healing), Redis, CORS, distributed lock and lock-key generation).
+- `framework-spring-boot-starter`: 112 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, shared HTTP client bean and its override, sanitized outbound HTTP logging (JSON/form/query/header, oversized bodies, malformed JSON, non-structured bodies, async, failures, toggles), TraceId, JWT issuing/validation and tamper detection, cache abstraction (TTL, load-once under concurrency, corrupt-JSON self-healing), Redis, CORS, distributed lock and lock-key generation).
 - `framework-test`: 6 tests (random secrets, issuing and cross-instance rejection in `JwtTestFactory`; annotation composition and container-bean registration of `@FrameworkRedisTest`).
 - `examples/demo-app`: 11 tests (2 `@FrameworkRedisTest` tests need Docker and are skipped when none is detected; the rest cover the real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, the JWT-enabled scenario, a `JwtTestFactory` example and Lombok + MapStruct mapping).
 
