@@ -33,6 +33,12 @@
             <version>${framework.version}</version>
         </dependency>
         <dependency>
+            <groupId>com.hpny</groupId>
+            <artifactId>framework-test</artifactId>
+            <version>${framework.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>

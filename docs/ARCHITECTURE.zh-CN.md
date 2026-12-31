@@ -25,6 +25,7 @@ examples/demo-app（或脚本生成的新业务服务）
 
 - `framework-core` 没有 Spring 依赖，可单独作为工具库用于定时任务、批处理或其他非 Web 服务。仅 BouncyCastle（`bcprov-jdk18on`）用于 SM3，且标记为 `optional`，不会强制传递给下游。
 - `framework-spring-boot-starter` 引入 Web、Validation、AOP、Redis、JJWT，并将通用组件注册为 Bean。
+- `framework-test` 是独立的测试支持模块，使用方以 `test` scope 引入；提供 `@FrameworkRedisTest`（基于 Testcontainers 的真实 Redis，经 `@ServiceConnection` 自动连接）与 `JwtTestFactory`。Testcontainers 是普通依赖，只进入测试类路径；检测不到 Docker 时 `@FrameworkRedisTest` 自动跳过。
 - `examples/demo-app` 只依赖 Starter，不扫描框架包；它同时是新项目模板。
 - 根 POM 统一管理版本；第三方版本：Spring Boot 3.5.16、JJWT 0.12.5、BouncyCastle 1.78.1。
 
@@ -136,6 +137,7 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - Redis 封装只覆盖常用子集；高级命令通过 `RedisUtils.getTemplate()` 使用原生模板。
 - `CacheService` 只提供 JSON 对象缓存的最小契约；`getOrLoad` 的“只加载一次”只保证**单个 JVM 内**成立，
   多实例仍可能各自加载一次。框架不提供 Caffeine / 二级缓存，热点 key 场景请自定义 `CacheService` 实现。
+- `framework-test` 的 `@FrameworkRedisTest` 需要可用的 Docker（本机或 CI）；检测不到 Docker 时相关测试自动跳过而不是失败。默认镜像为 `redis:7-alpine`，可用系统属性 `framework.test.redis.image` 覆盖。
 - `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。
 - JWT 不包含刷新/吊销，Redis 不包含连接重试/熔断；示例不包含数据库访问层。
 - 证件工具只覆盖“结构化证件”：`IdCardUtils` 支持居民身份证（15/18 位）与港澳台居民居住证（18 位，地址码 81/82/83）——它们共用 GB 11643 结构与 MOD 11-2 校验位。护照、通行证等没有校验位、也没有内嵌生日与性别的证件不在 `IdCardUtils` 范围内；`PassportUtils` 仅做护照号的格式与字符集校验，**不能**核验真伪。证件真实性必须由第三方实名核验接口保证。
@@ -146,4 +148,5 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 纯工具用标准向量与边界输入测试（如 SM3/SHA/HMAC 标准摘要、AES-GCM 篡改、严格日期、身份证校验位）。
 - Starter 用 JUnit 5 + Mockito 测试 Spring 行为边界；统一异常处理用独立 MockMvc 验证真实状态码与响应结构。
 - 示例工程用 `@SpringBootTest` + MockMvc 验证自动装配、过滤器、切面、异常处理、JWT 开关的真实组合，并捕获日志断言未出现原始密码/令牌。
+- `framework-test` 提供 `@FrameworkRedisTest`（Testcontainers 真实 Redis，无 Docker 时自动跳过）与 `JwtTestFactory`（随机密钥的测试 JWT 工厂）；`examples/demo-app` 中的用例同时作为脚手架模板的测试样例。
 - 脚手架脚本通过生成 `order-service` 并运行其测试完成验证。

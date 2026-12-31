@@ -16,12 +16,6 @@
 
 ## 需先决策才能开工
 
-- [ ] **`framework-test` 模块**
-  - 需决策：独立 Maven 模块还是挂在 starter 上的 `test-jar`？Testcontainers 是否作为可选依赖、
-    CI 是否运行它？
-  - 完成标准：使用方用一个注解就能对真实 Redis 写集成测试，另有 JWT 工厂，并在
-    `examples/demo-app` 里有示例。
-
 - [ ] **MapStruct 集成**
   - 需决策：提供示例模块，还是接入 `scripts/new-project.ps1` 让生成的项目开箱即用？版本选哪个，
     是否 `optional`？
@@ -137,10 +131,22 @@
   内的 single-flight 保证；坏 JSON 会删除并按未命中重新加载。测试覆盖 TTL 透传、并发只加载一次、
   null / 异常不缓存、坏 JSON 自愈、自动装配条件与覆盖。
 
+### 测试支持 —— 已完成
+
+- [x] **`framework-test` 模块** —— 采用独立 Maven 模块而不是 starter 的 `test-jar`：test-jar 会把
+  starter 的内部测试类全部导出为 API，且其 test scope 依赖不会传递给使用方（JUnit / Spring Boot Test /
+  Testcontainers 都要自行补齐并对齐版本）。独立模块以 `test` scope 引入，依赖随模块传递且不影响生产包。
+  Testcontainers 是 `framework-test` 的普通依赖（非 `optional`），保证 `@FrameworkRedisTest` 开箱即用；
+  检测不到 Docker 时相关测试自动跳过而非失败，CI 的 `ubuntu-latest` 自带 Docker 会实际运行。模块提供
+  `@FrameworkRedisTest`（默认 `redis:7-alpine`，可用 `-Dframework.test.redis.image` 覆盖，经
+  `@ServiceConnection` 自动连接真实 Redis）与 `JwtTestFactory`（随机 32 字节密钥的
+  `JwtProperties` / `JwtService`），`examples/demo-app` 中有示例，脚手架 POM 模板已加入
+  `framework-test`。本地提交时无 Docker，2 个 Redis 示例测试自动跳过；其余测试与配置注册测试通过。
+
 ## 版本说明
 
 - **3.0.0**（已发布）包含 `DateTimeUtils` 的破坏性契约变更与快速失败的自动装配；除「缓存抽象」外的
   上述「已完成」均属于它。
-- **3.1.0**（计划）承载上面未勾选的非破坏性事项，以及已完成的「缓存抽象」（3.0.0 之后合入）。
+- **3.1.0**（计划）承载上面未勾选的非破坏性事项，以及已完成的「缓存抽象」「测试支持」（3.0.0 之后合入）。
 - 升级到 Spring Boot 4 仍是独立决策：只有 `LogSanitizer` 与 `RedisUtils` 需要适配 Jackson 3；
   其余代码只用 `jakarta.*`，而 3 与 4 共用同一命名空间。

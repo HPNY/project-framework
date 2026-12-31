@@ -18,12 +18,6 @@ Current release target: the items below are for **3.1.0** (non-breaking) unless 
 
 ## Needs a decision before work can start
 
-- [ ] **`framework-test` module**
-  - Decision needed: a separate Maven module or a `test-jar` attached to the starter? Is Testcontainers
-    an optional dependency (and does CI run it)?
-  - Done means: a consumer can write an integration test against a real Redis with one annotation, plus
-    a JWT factory and a sample in `examples/demo-app`.
-
 - [ ] **MapStruct integration**
   - Decision needed: ship a sample module, or wire it into `scripts/new-project.ps1` so generated projects
     start with it? Which version, and is it optional?
@@ -152,11 +146,26 @@ Current release target: the items below are for **3.1.0** (non-breaking) unless 
   load-once under concurrency, no caching of null or failures, corrupt-JSON self-healing, and
   auto-configuration conditions plus override.
 
+### Test support — completed
+
+- [x] **`framework-test` module** — implemented as a standalone Maven module rather than a `test-jar` on
+  the starter: a test-jar would export all of the starter's internal test classes as API, and its test-scope
+  dependencies do not propagate (JUnit / Spring Boot Test / Testcontainers would have to be added and
+  version-aligned by each consumer). The standalone module is consumed with `test` scope, brings its
+  dependencies along and never reaches production artifacts. Testcontainers is a regular (not `optional`)
+  dependency so `@FrameworkRedisTest` works out of the box; tests are skipped when no Docker is detected,
+  and CI's `ubuntu-latest` has Docker so they actually run there. The module provides
+  `@FrameworkRedisTest` (default image `redis:7-alpine`, override with `-Dframework.test.redis.image`,
+  wired to a real Redis through `@ServiceConnection`) and `JwtTestFactory` (random 32-byte secret
+  `JwtProperties` / `JwtService`); `examples/demo-app` contains samples and the scaffold POM template
+  includes `framework-test`. The local commit had no Docker available, so the 2 Redis sample tests were
+  skipped; the other tests and configuration-registration tests pass.
+
 ## Version notes
 
 - **3.0.0** (released) contains the breaking `DateTimeUtils` contract change and the fail-fast
   auto-configuration; everything in "Completed" except the "Cache abstraction" entry belongs to it.
-- **3.1.0** (planned) is for the open non-breaking items above plus the completed "Cache abstraction"
-  entry (merged after 3.0.0).
+- **3.1.0** (planned) is for the open non-breaking items above plus the completed "Cache abstraction" and
+  "Test support" entries (merged after 3.0.0).
 - Moving to Spring Boot 4 stays a separate decision: only `LogSanitizer` and `RedisUtils` need Jackson 3
   adaptation; everything else uses `jakarta.*`, shared by 3 and 4.

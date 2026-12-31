@@ -41,6 +41,7 @@ project-framework
 │       ├── cache                      # CacheService 实现（RedisCacheService）
 │       ├── redis                      # RedisUtils
 │       └── lock                       # @RequestLock / @RequestKeyParam / Lua 释放
+├── framework-test                     # 测试支持（test scope）：@FrameworkRedisTest + JwtTestFactory
 ├── examples/demo-app                  # 可运行示例，也是脚手架模板
 ├── scripts/new-project.ps1            # 生成独立新项目
 ├── docs
@@ -179,6 +180,15 @@ cd ..\order-service
 | `json` | `JsonUtils` | JSON 统一入口；注入容器里**唯一**的 `ObjectMapper`，因此与 `RedisUtils` 完全一致，不会退化成另一套日期/空值/未知字段策略 |
 | `http` | `FrameworkHttpProperties`、`HttpClient` Bean | 由 `framework.http.*` 配置的共享连接池客户端。配置里只放**客户端层面**的项（`connect-timeout`、`follow-redirects`）——请求超时与重试次数留在调用处，因为"配了却不生效"比不配更糟 |
 | `jackson` | `@Masked` + `MaskType` | 在 **API 响应**中脱敏字段（`ALL` / `MOBILE` / `ID_CARD`）；不修改原对象的值，同一实体仍可用于持久化 |
+
+### 4.3 framework-test
+
+独立的测试支持模块，使用方以 **test scope** 引入。JUnit、Spring Boot Test 与 Testcontainers 随它传递到测试类路径，不影响生产依赖。
+
+| 组件 | 说明 |
+| --- | --- |
+| `@FrameworkRedisTest` | 一个注解启动真实 Redis：基于 Testcontainers（默认镜像 `redis:7-alpine`）与 Spring Boot `@ServiceConnection`，`RedisUtils` / `CacheService` / `@RequestLock` 自动连向容器；检测不到 Docker 时测试自动跳过 |
+| `JwtTestFactory` | 每次生成新的 32 字节随机密钥，提供可直接使用的 `JwtProperties` / `JwtService`，避免在测试里硬编码密钥 |
 
 ## 5. 核心用法
 
@@ -336,6 +346,47 @@ public ApiResponse<PageResult<OrderView>> list(@Valid PageQuery query) {
 - 页码从 **1** 开始，默认 `pageSize=10`，最大 200。
 - 排序字段应始终传白名单。未传白名单时，字段名**首字符必须为字母**，其后可为字母、数字、下划线或点号。
 
+### 5.6 测试支持（framework-test）
+
+```xml
+<dependency>
+    <groupId>com.hpny</groupId>
+    <artifactId>framework-test</artifactId>
+    <version>${framework.version}</version>
+    <scope>test</scope>
+</dependency>
+```
+
+```java
+@FrameworkRedisTest
+class OrderRedisTest {
+
+    @Autowired
+    private CacheService cacheService;
+
+    @Test
+    void cacheWorksAgainstRealRedis() {
+        cacheService.put("order:1", snapshot, Duration.ofMinutes(5));
+        // ...
+    }
+}
+
+class JwtServiceTest {
+
+    @Test
+    void issuesAndValidatesToken() {
+        JwtService jwtService = JwtTestFactory.create();
+        String token = jwtService.createToken("alice");
+        assertTrue(jwtService.validateToken(token, "alice"));
+    }
+}
+```
+
+- `@FrameworkRedisTest` 默认使用 `redis:7-alpine` 镜像，可用系统属性 `-Dframework.test.redis.image=redis:7.4-alpine` 覆盖。需要本机或 CI 有可用的 Docker；检测不到 Docker 时，标注该注解的测试会自动跳过，不会失败。
+- 它已包含 `@SpringBootTest`（默认 `MOCK` 环境）；需要 `RANDOM_PORT` 时，在测试类上再直接标 `@SpringBootTest(webEnvironment = ...)`。
+- `JwtTestFactory` 每次生成新的随机密钥；需要把密钥注入 Spring 上下文时，先取一次 `randomSecret()` 保存到变量，再交给 `@DynamicPropertySource`。
+- Testcontainers 是 `framework-test` 的普通依赖（不是 `optional`），使用方无需额外添加；本模块只在 test scope 使用，不会进入生产包。
+
 ## 6. 配置项
 
 ```yaml
@@ -388,7 +439,8 @@ framework:
 
 - `framework-core`：111 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息、针对真实本地服务的 HTTP 调用）。
 - `framework-spring-boot-starter`：97 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、TraceId、JWT 签发校验与篡改检测、缓存抽象（TTL、并发只加载一次、坏 JSON 自愈）、Redis、CORS、防重提交锁与锁 key 生成等）。
-- `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
+- `framework-test`：6 个测试（JWT 测试工厂的随机密钥、签发与跨实例拒绝校验；`@FrameworkRedisTest` 的注解组合与容器 Bean 注册）。
+- `examples/demo-app`：10 个测试（其中 `@FrameworkRedisTest` 的 2 个需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景与 `JwtTestFactory` 示例）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 
 ## 8. 许可证

@@ -41,6 +41,7 @@ project-framework
 │       ├── cache                      # CacheService implementation (RedisCacheService)
 │       ├── redis                      # RedisUtils
 │       └── lock                       # @RequestLock / @RequestKeyParam / Lua release
+├── framework-test                     # Test support (test scope): @FrameworkRedisTest + JwtTestFactory
 ├── examples/demo-app                  # Runnable example, also the project template
 ├── scripts/new-project.ps1            # Scaffold a standalone project
 ├── docs
@@ -179,6 +180,15 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | `json` | `JsonUtils` | Single entry point for JSON; injects the container's **one** `ObjectMapper`, so it is byte-for-byte consistent with `RedisUtils` and cannot drift into a different date/null/unknown-field policy |
 | `http` | `FrameworkHttpProperties`, `HttpClient` bean | A shared, pooled client configured by `framework.http.*`. Only client-level settings live in config (`connect-timeout`, `follow-redirects`) — per-request timeout and retry count stay at the call site, because a setting in config that never takes effect is worse than no setting |
 | `jackson` | `@Masked` + `MaskType` | Masks a field **in the API response** (`ALL` / `MOBILE` / `ID_CARD`); the value is never mutated, so the same entity can still be persisted |
+
+### 4.3 framework-test
+
+A standalone test-support module, consumed with **test scope**. JUnit, Spring Boot Test and Testcontainers come with it onto the test classpath only and never reach production dependencies.
+
+| Component | Description |
+| --- | --- |
+| `@FrameworkRedisTest` | One annotation boots a real Redis: Testcontainers (default image `redis:7-alpine`) plus Spring Boot's `@ServiceConnection`, so `RedisUtils` / `CacheService` / `@RequestLock` connect to the container automatically; the test is skipped when no Docker is available |
+| `JwtTestFactory` | Generates a fresh 32-byte random secret per call and provides ready-to-use `JwtProperties` / `JwtService` instances, so tests never hard-code keys |
 
 ## 5. Usage
 
@@ -339,6 +349,47 @@ public ApiResponse<PageResult<OrderView>> list(@Valid PageQuery query) {
 - Page numbers start at **1**; the default `pageSize` is 10 and the maximum is 200.
 - Always pass a sort-column whitelist. Without one, the column must start with a letter and may then contain letters, digits, underscores and dots.
 
+### 5.6 Test support (framework-test)
+
+```xml
+<dependency>
+    <groupId>com.hpny</groupId>
+    <artifactId>framework-test</artifactId>
+    <version>${framework.version}</version>
+    <scope>test</scope>
+</dependency>
+```
+
+```java
+@FrameworkRedisTest
+class OrderRedisTest {
+
+    @Autowired
+    private CacheService cacheService;
+
+    @Test
+    void cacheWorksAgainstRealRedis() {
+        cacheService.put("order:1", snapshot, Duration.ofMinutes(5));
+        // ...
+    }
+}
+
+class JwtServiceTest {
+
+    @Test
+    void issuesAndValidatesToken() {
+        JwtService jwtService = JwtTestFactory.create();
+        String token = jwtService.createToken("alice");
+        assertTrue(jwtService.validateToken(token, "alice"));
+    }
+}
+```
+
+- `@FrameworkRedisTest` uses the `redis:7-alpine` image by default; override it with the system property `-Dframework.test.redis.image=redis:7.4-alpine`. It requires a working Docker daemon on the machine or in CI; when none is detected, tests annotated with it are skipped instead of failing.
+- It already includes `@SpringBootTest` (default `MOCK` environment). For `RANDOM_PORT`, add `@SpringBootTest(webEnvironment = ...)` directly on the test class as well.
+- `JwtTestFactory` generates a new random secret on every call. To inject the secret into a Spring context, capture one `randomSecret()` in a variable first and pass it to `@DynamicPropertySource`.
+- Testcontainers is a regular dependency of `framework-test` (not `optional`), so consumers add nothing else. Because the module is used in test scope only, it never enters production artifacts.
+
 ## 6. Configuration
 
 ```yaml
@@ -391,7 +442,8 @@ For remaining improvements and their priority, see [docs/ROADMAP.md](docs/ROADMA
 
 - `framework-core`: 111 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings, stream IO and length guards, classpath resources, runtime/system info, HTTP calls against a real local server).
 - `framework-spring-boot-starter`: 97 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, shared HTTP client bean and its override, TraceId, JWT issuing/validation and tamper detection, cache abstraction (TTL, load-once under concurrency, corrupt-JSON self-healing), Redis, CORS, distributed lock and lock-key generation).
-- `examples/demo-app`: 7 integration tests (real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, JWT-enabled scenario).
+- `framework-test`: 6 tests (random secrets, issuing and cross-instance rejection in `JwtTestFactory`; annotation composition and container-bean registration of `@FrameworkRedisTest`).
+- `examples/demo-app`: 10 tests (2 `@FrameworkRedisTest` tests need Docker and are skipped when none is detected; the rest cover the real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, the JWT-enabled scenario and a `JwtTestFactory` example).
 
 ## 8. License
 
