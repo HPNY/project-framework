@@ -1,6 +1,8 @@
 package com.hpny.framework.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hpny.framework.core.util.HttpUtils;
+import com.hpny.framework.http.FrameworkHttpProperties;
 import com.hpny.framework.json.JsonUtils;
 import com.hpny.framework.logging.ApiLogAspect;
 import com.hpny.framework.logging.FrameworkLogProperties;
@@ -30,6 +32,7 @@ import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import jakarta.validation.Validator;
+import java.net.http.HttpClient;
 
 /**
  * 框架自动装配入口，通过
@@ -41,6 +44,7 @@ import jakarta.validation.Validator;
 @EnableConfigurationProperties({
         FrameworkWebProperties.class,
         FrameworkLogProperties.class,
+        FrameworkHttpProperties.class,
         JwtProperties.class
 })
 public class FrameworkAutoConfiguration {
@@ -116,6 +120,19 @@ public class FrameworkAutoConfiguration {
     @ConditionalOnMissingBean
     public ValidationUtils validationUtils(Validator validator) {
         return new ValidationUtils(validator);
+    }
+
+    /**
+     * 共享的 HTTP 客户端。
+     *
+     * <p>{@link HttpClient} 内部持有连接池与选择器线程，应当复用而不是每次新建，因此注册为单例 Bean。
+     * 连接超时与是否跟随重定向来自 {@code framework.http.*}；请求超时与重试是<b>每次调用</b>的参数，
+     * 刻意不放进配置（配了却不生效比不配更糟）。</p>
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public HttpClient httpClient(FrameworkHttpProperties properties) {
+        return HttpUtils.newClient(properties.getConnectTimeout(), properties.isFollowRedirects());
     }
 
     @Bean

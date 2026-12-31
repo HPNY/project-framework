@@ -21,6 +21,9 @@ project-framework
 │       ├── IOUtils                    # 流拷贝、限长读取、静默关闭
 │       ├── ResourceUtils              # classpath 资源读取
 │       ├── SystemUtils                # PID、JVM/OS 信息、堆、运行时长、本机 IP
+│       ├── HttpUtils                  # 基于 JDK HttpClient 的薄封装（超时、安全重试）
+│       ├── HttpResult                 # 响应记录（状态码、响应体、响应头）
+│       ├── HttpTransportException     # 传输层失败——不是 HTTP 状态码
 │       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3、常量时间比较
 │       └── AesGcmUtils                # AES-GCM 认证加密（随机 IV）
 ├── framework-spring-boot-starter      # 自动装配的 Spring Boot Starter
@@ -28,6 +31,7 @@ project-framework
 │       ├── autoconfigure              # 自动装配入口
 │       ├── web                        # 统一响应、分页、异常处理、CORS
 │       ├── logging                    # @ApiLog、脱敏、TraceId、访问日志切面
+│       ├── http                       # framework.http.* 配置 + HttpClient Bean
 │       ├── json                       # JsonUtils（统一复用注入的 ObjectMapper）
 │       ├── validation                 # @InArray、@IdCardValid + ValidationUtils
 │       ├── jackson                    # @Masked 响应字段脱敏
@@ -143,6 +147,8 @@ cd ..\order-service
 | `IOUtils` | 流拷贝（可带字节上限）、`readBytes`（可设上限）、`readText`、`closeQuietly` | 工具**从不关闭**传入的流——归属始终是调用方；限长读取是防 OOM 护栏，超限立即失败并在消息里带上上限值 |
 | `ResourceUtils` | 读 classpath 资源：`readBytes` / `readText` / `exists` / `toUri` / `openStream` | 查找顺序为上下文 ClassLoader → 自身 ClassLoader → 系统 ClassLoader，普通应用、Spring Boot fat jar 与嵌套加载器下都能找到；容忍前导斜杠 |
 | `SystemUtils` | `pid`、`javaVersion`、`jvmName`、`osName`、`osArch`、`availableProcessors`、堆指标、`uptimeMillis`、`startedAt`、`localIp` | `localIp` 在 `getLocalHost` 失败时回退到遍历网卡（容器里很常见），两者都拿不到时返回 `Optional.empty()` 而不是抛异常 |
+| `HttpUtils` | 基于 JDK `HttpClient` 的薄封装：`get` / `postJson` / `postForm` / `send` / `getWithRetry` / `sendWithRetry`，以及 `newClient()` 与共享的 `defaultClient()` | 推荐默认值：**连接超时 3 秒、请求超时 10 秒、不跟随重定向、不自动重试**。`sendWithRetry` 只接受幂等方法（GET/HEAD/OPTIONS），且只在传输层失败或 408/429/502/503/504 时重试——重试 POST 可能重复扣款，500 通常是确定性缺陷。非 2xx 是 `HttpResult` 而**不是异常**；只有传输层失败才抛 `HttpTransportException`。不做熔断——请用 resilience4j / Sentinel |
+| `HttpResult` / `HttpTransportException` | 响应记录（`statusCode`、`body`、`headers`、`isSuccess()`、`header()`）与传输层异常 | `body` 仅文本（二进制响应请直接用 `HttpClient`）；`body` 为 null 时归一为 `""` |
 | `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | P2 预留：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
 | `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较，均同时提供 `String` 与 `byte[]` 重载 | 固定 UTF-8；不提供 MD5；`byte[]` 重载可对二进制直接摘要，无需绕经字符串（绕经会在非法 UTF-8 上被静默替换成 U+FFFD）；null 入参统一抛 `NullPointerException`；SM3 仅作为摘要原语，不当作带密钥签名 |
 | `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 每次加密使用随机 12 字节 IV 并带 128 位认证标签；密钥完全由调用方管理，框架不提供任何默认密钥 |
@@ -167,6 +173,7 @@ cd ..\order-service
 | `validation` | `@IdCardValid` | 声明式证件号校验，委托给 `IdCardUtils`，规则不会两处漂移 |
 | `validation` | `ValidationUtils` | 编程式校验，**支持分组**；`validate` 抛出的 `BusinessException` 消息与 `GlobalExceptionHandler` 保持同一格式（`字段: 提示; ...`），`violations` 返回原始集合供自行处理 |
 | `json` | `JsonUtils` | JSON 统一入口；注入容器里**唯一**的 `ObjectMapper`，因此与 `RedisUtils` 完全一致，不会退化成另一套日期/空值/未知字段策略 |
+| `http` | `FrameworkHttpProperties`、`HttpClient` Bean | 由 `framework.http.*` 配置的共享连接池客户端。配置里只放**客户端层面**的项（`connect-timeout`、`follow-redirects`）——请求超时与重试次数留在调用处，因为"配了却不生效"比不配更糟 |
 | `jackson` | `@Masked` + `MaskType` | 在 **API 响应**中脱敏字段（`ALL` / `MOBILE` / `ID_CARD`）；不修改原对象的值，同一实体仍可用于持久化 |
 
 ## 5. 核心用法
@@ -350,8 +357,8 @@ framework:
 .\mvnw.cmd test
 ```
 
-- `framework-core`：95 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息）。
-- `framework-spring-boot-starter`：80 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
+- `framework-core`：110 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息、针对真实本地服务的 HTTP 调用）。
+- `framework-spring-boot-starter`：82 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 

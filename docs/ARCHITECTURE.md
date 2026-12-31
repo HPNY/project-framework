@@ -44,6 +44,7 @@ The entry point is `FrameworkAutoConfiguration`, annotated with `@AutoConfigurat
 | `RequestLockAspect` | `StringRedisTemplate` present; AspectJ available |
 | `JsonUtils` | An `ObjectMapper` is present — a **required** dependency, so a missing one fails fast |
 | `ValidationUtils` | A `Validator` is present — a **required** dependency, so a missing one fails fast |
+| `HttpClient` | No user-defined `HttpClient` bean; built from `framework.http.*` and shared as a singleton (it owns a connection pool and a selector thread) |
 
 Auto-configuration runs after `RedisAutoConfiguration` and `JacksonAutoConfiguration` so it can reuse the `StringRedisTemplate` and `ObjectMapper` created by Spring Boot. A consumer project can declare a bean of the same type to override the default implementation.
 

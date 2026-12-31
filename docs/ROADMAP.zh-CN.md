@@ -39,7 +39,7 @@
 | `SystemUtils`（PID、JVM、CPU、堆、本机 IP） | **下一步实施** | 纯 Java、零依赖，诊断与健康检查有用。 |
 | `JsonUtils`（统一 `ObjectMapper`） | **下一步实施** | starter 侧。必须复用与 `RedisUtils` **同一个注入的 `ObjectMapper`**，否则缓存数据的写入与读取可能用不同的序列化配置。 |
 | `ValidationUtils`（手动校验 → `BusinessException`） | **下一步实施** | starter 侧。补充分组校验与编程式校验，并把 `ConstraintViolation` 转成统一错误信封。 |
-| `HttpUtils` | **P2** | 需先决策：JDK `java.net.http.HttpClient`（零新依赖）还是引入客户端；重试、熔断、脱敏的边界划在哪。 |
+| `HttpUtils` | **已完成** | 决定：用 JDK `java.net.http.HttpClient`，零新依赖。已在 `framework-core` 实现，连接超时 3 秒 / 请求超时 10 秒、不跟随重定向、不自动重试，`sendWithRetry` 仅允许幂等方法。熔断与请求/响应脱敏不在此处——前者属于弹性库，后者属于 starter 的 `LogSanitizer`。 |
 | 在 `RedisUtils` 之上抽象 `CacheService` | **P2** | 架构级改动：接口边界、是否引入 Caffeine、与 `RedisUtils` 的关系。 |
 | `framework-test` 模块 | **P2** | 结构性新增：独立模块还是 test-jar，Testcontainers 是否作为可选依赖。 |
 | MapStruct 集成 | **P2** | 需决定是提供示例工程，还是接入脚手架模板。 |
@@ -145,6 +145,7 @@
 | 声明式校验 | `@InArray` / `@IdCardValid` |
 | 响应脱敏 | `@Masked` + `MaskType` |
 | `BeanMapUtils` 性能修复 | `ClassValue` 缓存，2065× → 2.7× |
+| HTTP 客户端 | `HttpUtils` / `HttpResult` / `HttpTransportException` + `framework.http.*` |
 | 流 IO、classpath 资源、系统信息 | `IOUtils` / `ResourceUtils` / `SystemUtils` |
 | 统一 JSON 入口 | `JsonUtils`（复用注入的 `ObjectMapper`） |
 | 编程式校验 | `ValidationUtils`（支持分组） |

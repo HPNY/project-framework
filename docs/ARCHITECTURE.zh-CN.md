@@ -44,6 +44,7 @@ examples/demo-app（或脚本生成的新业务服务）
 | `RequestLockAspect` | 存在 `StringRedisTemplate`；AspectJ 可用 |
 | `JsonUtils` | 存在 `ObjectMapper`——**必需依赖**，缺失时快速失败 |
 | `ValidationUtils` | 存在 `Validator`——**必需依赖**，缺失时快速失败 |
+| `HttpClient` | 不存在用户自定义的 `HttpClient` Bean 时创建；由 `framework.http.*` 配置，并作为单例共享（它持有连接池与选择器线程） |
 
 自动装配排在 `RedisAutoConfiguration` 和 `JacksonAutoConfiguration` 之后，确保可以复用 Boot 创建的 `StringRedisTemplate` 与 `ObjectMapper`。业务项目可以声明同类型 Bean 覆盖默认实现。
 

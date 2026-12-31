@@ -39,7 +39,7 @@ An external review proposed a batch of additions. Verdicts:
 | `SystemUtils` (PID, JVM, CPU, heap, local IP) | **Next up** | Pure Java, zero dependencies, useful for diagnostics and health endpoints. |
 | `JsonUtils` (unified `ObjectMapper`) | **Next up** | Starter side. Must reuse the **same injected `ObjectMapper`** as `RedisUtils`, otherwise cached payloads can be written and read with different serialization settings. |
 | `ValidationUtils` (manual validation → `BusinessException`) | **Next up** | Starter side. Adds group validation and programmatic validation, and turns `ConstraintViolation` into the unified error envelope. |
-| `HttpUtils` | **P2** | Needs a design decision first: JDK `java.net.http.HttpClient` (zero new dependencies) versus pulling in a client, plus where retry, circuit breaking and masking belong. |
+| `HttpUtils` | **Done** | Decision was: JDK `java.net.http.HttpClient`, zero new dependencies. Implemented in `framework-core` with 3 s connect / 10 s request timeouts, no redirect following, no automatic retry; `sendWithRetry` is idempotent-only. No circuit breaker and no request/response masking here — those belong to a resilience library and to the starter's `LogSanitizer`. |
 | `CacheService` abstraction over `RedisUtils` | **P2** | Architectural: interface boundary, whether to add Caffeine, and how it relates to `RedisUtils`. |
 | `framework-test` module | **P2** | Structural: separate module or test-jar, and whether Testcontainers is an optional dependency. |
 | MapStruct integration | **P2** | Needs a decision on whether to ship a sample or wire it into the scaffold template. |
@@ -147,6 +147,7 @@ Both starter additions are registered in the auto-configuration as **required** 
 | Declarative validation | `@InArray` / `@IdCardValid` |
 | Response masking | `@Masked` + `MaskType` |
 | `BeanMapUtils` performance fix | `ClassValue` cache, 2065× → 2.7× |
+| HTTP client | `HttpUtils` / `HttpResult` / `HttpTransportException` + `framework.http.*` |
 | Stream IO, classpath resources, system info | `IOUtils` / `ResourceUtils` / `SystemUtils` |
 | Unified JSON entry point | `JsonUtils` (the injected `ObjectMapper`) |
 | Programmatic validation | `ValidationUtils` (group support) |

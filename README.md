@@ -21,6 +21,9 @@ project-framework
 │       ├── IOUtils                    # Stream copy, length-limited read, quiet close
 │       ├── ResourceUtils              # Read classpath resources
 │       ├── SystemUtils                # PID, JVM/OS info, heap, uptime, local IP
+│       ├── HttpUtils                  # JDK HttpClient wrapper: timeouts, safe retry
+│       ├── HttpResult                 # Response record (status, body, headers)
+│       ├── HttpTransportException     # Transport failure — not an HTTP status
 │       ├── HashUtils                  # SHA-256/512, HMAC-SHA256, SM3, constant-time compare
 │       └── AesGcmUtils                # AES-GCM authenticated encryption (random IV)
 ├── framework-spring-boot-starter      # Auto-configured Spring Boot starter
@@ -28,6 +31,7 @@ project-framework
 │       ├── autoconfigure              # Auto-configuration entry point
 │       ├── web                        # Unified response, pagination, exceptions, CORS
 │       ├── logging                    # @ApiLog, masking, TraceId, access-log aspect
+│       ├── http                       # framework.http.* properties + HttpClient bean
 │       ├── json                       # JsonUtils (the injected ObjectMapper, one entry point)
 │       ├── validation                 # @InArray, @IdCardValid + ValidationUtils
 │       ├── jackson                    # @Masked response-field masking
@@ -143,6 +147,8 @@ The script:
 | `IOUtils` | Stream copy (with or without a byte limit), `readBytes` (with or without a cap), `readText`, `closeQuietly` | Streams are **never closed by the utilities** — the caller owns them; the length-limited read is an anti-OOM guard that fails fast with the limit in the message |
 | `ResourceUtils` | Read classpath resources: `readBytes` / `readText` / `exists` / `toUri` / `openStream` | Resolution order is context ClassLoader → own ClassLoader → system, so it works in plain apps, Spring Boot fat jars and nested loaders alike; leading slashes are accepted |
 | `SystemUtils` | `pid`, `javaVersion`, `jvmName`, `osName`, `osArch`, `availableProcessors`, heap figures, `uptimeMillis`, `startedAt`, `localIp` | `localIp` falls back to scanning network interfaces when `getLocalHost` fails (common in containers) and returns `Optional.empty()` rather than throwing |
+| `HttpUtils` | Thin wrapper over the JDK `HttpClient`: `get` / `postJson` / `postForm` / `send` / `getWithRetry` / `sendWithRetry`, plus `newClient()` and a shared `defaultClient()` | Recommended defaults: **3 s connect / 10 s request timeout, no redirect following, no automatic retry**. `sendWithRetry` only accepts idempotent methods (GET/HEAD/OPTIONS) and only retries transport failures or 408/429/502/503/504 — retrying a POST can double-charge, and 500 is usually deterministic. A non-2xx status is a `HttpResult`, **not** an exception; only transport failures throw `HttpTransportException`. No circuit breaker — use resilience4j/Sentinel |
+| `HttpResult` / `HttpTransportException` | Response record (`statusCode`, `body`, `headers`, `isSuccess()`, `header()`) and the transport-level exception | `body` is text only (binary responses: use `HttpClient` directly); a null body is normalised to `""` |
 | `PassportUtils` | Passport number format check and masking (`isValid`/`normalize`/`mask`) | P2 placeholder: a passport number has no check digit and embeds no birth date or gender, so this **can only check format and character set, never authenticity**; delete the class if you do not need it |
 | `HashUtils` | SHA-256, SHA-512, HMAC-SHA256, SM3 and constant-time comparison, each with `String` and `byte[]` overloads | Fixed UTF-8; no MD5; `byte[]` overloads digest binary data directly instead of round-tripping through a String (which silently replaces invalid UTF-8 with U+FFFD); null arguments always throw `NullPointerException`; SM3 is a digest primitive, not a keyed signature |
 | `AesGcmUtils` | AES-128/192/256-GCM, Base64 helpers, random key generation | A fresh random 12-byte IV and a 128-bit auth tag per encryption; the key is managed entirely by the caller and the framework ships no default key |
@@ -167,6 +173,7 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | `validation` | `@IdCardValid` | Declarative ID/residence-permit validation; delegates to `IdCardUtils`, so the rules never drift apart |
 | `validation` | `ValidationUtils` | Programmatic validation with **group support**; `validate` throws `BusinessException` carrying the same `field: message` format as `GlobalExceptionHandler`, and `violations` returns the raw set for custom handling |
 | `json` | `JsonUtils` | Single entry point for JSON; injects the container's **one** `ObjectMapper`, so it is byte-for-byte consistent with `RedisUtils` and cannot drift into a different date/null/unknown-field policy |
+| `http` | `FrameworkHttpProperties`, `HttpClient` bean | A shared, pooled client configured by `framework.http.*`. Only client-level settings live in config (`connect-timeout`, `follow-redirects`) — per-request timeout and retry count stay at the call site, because a setting in config that never takes effect is worse than no setting |
 | `jackson` | `@Masked` + `MaskType` | Masks a field **in the API response** (`ALL` / `MOBILE` / `ID_CARD`); the value is never mutated, so the same entity can still be persisted |
 
 ## 5. Usage
@@ -350,8 +357,8 @@ For remaining improvements and their priority, see [docs/ROADMAP.md](docs/ROADMA
 ./mvnw test
 ```
 
-- `framework-core`: 95 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings, stream IO and length guards, classpath resources, runtime/system info).
-- `framework-spring-boot-starter`: 80 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
+- `framework-core`: 110 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings, stream IO and length guards, classpath resources, runtime/system info, HTTP calls against a real local server).
+- `framework-spring-boot-starter`: 82 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, shared HTTP client bean and its override, TraceId, JWT issuing/validation and tamper detection, Redis, CORS, distributed lock and lock-key generation).
 - `examples/demo-app`: 7 integration tests (real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, JWT-enabled scenario).
 
 ## 8. License

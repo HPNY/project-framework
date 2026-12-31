@@ -3,6 +3,9 @@ package com.hpny.framework.autoconfigure;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
 import com.hpny.framework.logging.FrameworkLogProperties;
 import com.hpny.framework.logging.TraceIdFilter;
 import org.junit.jupiter.api.Test;
@@ -64,10 +67,38 @@ class FrameworkAutoConfigurationTest {
                 .run(context -> assertThat(context).doesNotHaveBean("traceIdFilter"));
     }
 
+    @Test
+    void registersHttpClientBean() {
+        // HttpClient 内部持有连接池与选择器线程，必须作为单例复用而不是每次新建
+        runner.run(context -> assertThat(context).hasSingleBean(HttpClient.class));
+    }
+
+    @Test
+    void httpClientBeanCanBeOverridden() {
+        runner.withUserConfiguration(UserHttpClientConfiguration.class)
+                .run(context -> {
+                    assertThat(context).hasSingleBean(HttpClient.class);
+                    assertThat(context.getBean(HttpClient.class)).isSameAs(UserHttpClientConfiguration.CLIENT);
+                });
+    }
+
     /** 业务自定义的 TraceIdFilter，用于验证覆盖行为。 */
     static class CustomTraceIdFilter extends TraceIdFilter {
         CustomTraceIdFilter() {
             super(new FrameworkLogProperties.TraceId());
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class UserHttpClientConfiguration {
+
+        static final HttpClient CLIENT = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(1))
+                .build();
+
+        @Bean
+        HttpClient httpClient() {
+            return CLIENT;
         }
     }
 
