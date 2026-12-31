@@ -57,7 +57,7 @@ cd project-framework
 # Run all tests and install into the local Maven repository
 ./mvnw clean install
 
-# Start the example (or run java -jar examples/demo-app/target/framework-example-2.0.0.jar)
+# Start the example (or run java -jar examples/demo-app/target/framework-example-3.0.0.jar)
 cd examples/demo-app
 ./mvnw spring-boot:run
 ```

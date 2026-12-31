@@ -57,7 +57,7 @@ cd project-framework
 # 运行全部测试并安装到本地 Maven 仓库
 .\mvnw.cmd clean install
 
-# 启动示例（也可以直接 java -jar examples/demo-app/target/framework-example-2.0.0.jar）
+# 启动示例（也可以直接 java -jar examples/demo-app/target/framework-example-3.0.0.jar）
 cd examples/demo-app
 .\mvnw.cmd spring-boot:run
 ```

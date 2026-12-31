@@ -1,173 +1,157 @@
-# Roadmap
+# Roadmap — cross-session task list
 
 [English](ROADMAP.md) | [简体中文](ROADMAP.zh-CN.md)
 
-Capabilities already shipped are listed in [README](../README.md). This file tracks what is **not done yet**.
+> **This file is the task list for this repository and is meant to be read at the start of every
+> new session.** Items carry a checkbox and a "done means" note so work can be resumed without
+> re-deriving context.
 
-## P1 — Completed this round
+## How to read it
 
-Both P1 items were reviewed and are now implemented.
+- `- [ ]` open, `- [x]` done. Do not check an item off without a build plus a test that proves it.
+- **需决策 / Decision needed** — the blocker is a product/design choice, not code. Ask before building.
+- **Rejected** — a decision was already made; do not reopen without new evidence.
+- Test counts in README must stay in sync with reality (`framework-core`, `framework-spring-boot-starter`,
+  `examples/demo-app`).
 
-### 1. `DateTimeUtils` contracts — now throw with specific messages
+Current release target: the items below are for **3.1.0** (non-breaking) unless marked otherwise.
 
-| Method | Before | Now |
-| --- | --- | --- |
-| `age(birthDate, onDate)` | `null` input → returns `null`; reversed → generic message | `null` → `NullPointerException` naming the argument; reversed → `IllegalArgumentException` with both dates; return type `Integer` → `int` |
-| `daysInclusive(start, end)` | `end < start` → silently returns `0` | throws `IllegalArgumentException` naming both dates |
-| `fullWeeks` | inherited the silent `0` | same exception via `daysInclusive` |
-| `format(date, pattern)` | `date == null` skipped pattern validation | pattern is validated first; a null date still returns `null` once the pattern is valid |
+## Needs a decision before work can start
 
-Deliberately kept: `parseDate` / `parseDateTime` still return `null` for blank input. That is a
-documented contract ("no value", not "bad value"), not a silent failure, and changing it would
-break every caller doing `if (parsed != null)`.
+- [ ] **`CacheService` abstraction over `RedisUtils`**
+  - Decision needed: exact interface (`get` / `put` / `evict` / `getOrLoad`?), whether to add a Caffeine
+    / second-level option now, and whether `RedisUtils` stays public or becomes an implementation detail.
+  - Done means: business code talks to `CacheService`, one working implementation, a test proving the
+    `getOrLoad` load-once behaviour, and docs explaining when to use which.
 
-**Breaking**: `age` now returns `int` and throws where it used to return `null` or a generic
-message; `daysInclusive` throws where it used to return `0`. This needs a major version bump.
+- [ ] **`framework-test` module**
+  - Decision needed: a separate Maven module or a `test-jar` attached to the starter? Is Testcontainers
+    an optional dependency (and does CI run it)?
+  - Done means: a consumer can write an integration test against a real Redis with one annotation, plus
+    a JWT factory and a sample in `examples/demo-app`.
 
-### 2. `@ConditionalOnBean` chain — mandatory collaborators now fail fast
+- [ ] **MapStruct integration**
+  - Decision needed: ship a sample module, or wire it into `scripts/new-project.ps1` so generated projects
+    start with it? Which version, and is it optional?
+  - Done means: a generated project compiles a `@Mapper` without extra steps, and the choice is recorded
+    in `docs/ARCHITECTURE.md`.
 
-`LogSanitizer` no longer carries `@ConditionalOnBean(ObjectMapper.class)` and `ApiLogAspect` no
-longer carries `@ConditionalOnBean(LogSanitizer.class)`. Both take the collaborator as a required
-parameter, so a missing dependency fails the context with a clear message instead of silently
-disabling access logging.
+## Ready to implement (no decision needed)
 
-`RedisUtils` and `RequestLockAspect` keep `@ConditionalOnBean(StringRedisTemplate.class)` — that
-condition is **intentional**, because Redis is genuinely optional. The rule is now: *can the
-framework still work without it?* Yes → conditional; no → required.
+- [ ] **Basic data-type helpers**
+  - number formatting (grouping separators, percentage, scientific-notation switch) — `BigDecimalUtils`
+    only does arithmetic today;
+  - two-way business-code conversion (`code -> enum`); only `enum -> code` exists;
+  - lenient boolean/string parsing (`"1"` / `"Y"` / `"true"`).
+  - Done means: helpers exist with boundary tests, and `code -> enum` covers the unknown-code case
+    explicitly.
 
-## Decisions on the external review
+- [ ] **Reflection / bean utilities beyond `BeanMapUtils`**
+  - field-annotation scanning (collect name + value by annotation) for audit diffs and dynamic queries;
+  - deep property comparison for "what changed" reports.
+  - Done means: both work on nested beans and have negative tests (cycles, nulls, type mismatch).
+  - Note: a `copyProperties` helper stays **rejected** — see below.
 
-An external review proposed a batch of additions. Verdicts:
+- [ ] **Files and IO beyond `FileUtils`**
+  - streaming for large files (`readBytes` loads everything into memory today);
+  - CSV read/write for export scenarios;
+  - archive handling (zip upload/download).
+  - Done means: streaming path is used by `FileUtils` for large files, and CSV round-trips quotes,
+    embedded commas and CRLF.
 
-| Suggestion | Verdict | Reasoning |
-| --- | --- | --- |
-| Write our own `StringUtils` | **Rejected** | Java 17 already provides `isBlank` / `strip` / `repeat`; on the starter side Spring's `StringUtils` is used directly; `framework-core` deliberately has no Spring dependency. Convention only, no new code. |
-| Write our own `CollectionUtils` | **Rejected** | `Collection.isEmpty()` plus the Stream API already covers grouping, union and difference. Same reasoning as above. |
-| `BeanUtils.copyProperties` | **Rejected as a recommendation** | Reflection-based copying is slow and fails silently on name/type mismatch, and it shallow-copies. Documented guidance instead: hand-written setters for few fields, MapStruct for many. |
-| `BeanMapUtils` performance note | **Done** | Measured and fixed — see below. |
-| `IOUtils` (stream copy, length-limited read, quiet close) | **Done** | Pure Java, zero dependencies, and a genuine gap (length-limited read is an anti-OOM guard). |
-| `ResourceUtils` (read classpath resources) | **Done** | Pure Java, zero dependencies, pairs with `IOUtils`. |
-| `SystemUtils` (PID, JVM, CPU, heap, local IP) | **Done** | Pure Java, zero dependencies, useful for diagnostics and health endpoints. |
-| `JsonUtils` (unified `ObjectMapper`) | **Done** | Starter side. Must reuse the **same injected `ObjectMapper`** as `RedisUtils`, otherwise cached payloads can be written and read with different serialization settings. |
-| `ValidationUtils` (manual validation → `BusinessException`) | **Done** | Starter side. Adds group validation and programmatic validation, and turns `ConstraintViolation` into the unified error envelope. |
-| `HttpUtils` | **Done** | Decision was: JDK `java.net.http.HttpClient`, zero new dependencies. Implemented in `framework-core` with 3 s connect / 10 s request timeouts, no redirect following, no automatic retry; `sendWithRetry` is idempotent-only. No circuit breaker and no request/response masking here — those belong to a resilience library and to the starter's `LogSanitizer`. |
-| `CacheService` abstraction over `RedisUtils` | **P2** | Architectural: interface boundary, whether to add Caffeine, and how it relates to `RedisUtils`. |
-| `framework-test` module | **P2** | Structural: separate module or test-jar, and whether Testcontainers is an optional dependency. |
-| MapStruct integration | **P2** | Needs a decision on whether to ship a sample or wire it into the scaffold template. |
+- [ ] **Observability and performance**
+  - make the `ApiLogAspect` success level configurable (today fixed at INFO while `logArgs`/`logResult`
+    default to true, so every request pays two full Jackson serializations);
+  - propagate MDC across thread pools (`TaskDecorator`) so `@Async` keeps `traceId`;
+  - remove the double serialization in `LogSanitizer` (`valueToTree` then `writeValueAsString`) and cap
+    the final string size, not just the node count.
+  - Done means: the log level can be set per endpoint, an async test asserts `traceId` survives, and
+    the sanitizer no longer serializes twice.
 
-### `BeanMapUtils` — measured, then fixed
+- [ ] **Redis wrapper polish**
+  - narrow `hGet` / `hGetAll` from `Object` / `Map<Object,Object>` to `String` / `Map<String,String>`;
+  - add an explicit evict-on-failure option to `getObject` / `getList` so one bad key cannot cause a
+    permanent 500.
+  - Done means: signatures match `StringRedisTemplate`, and a test proves a corrupt value is evicted
+    and `null` is returned when the option is on.
 
-While documenting the performance boundary, the reflective path was measured and turned out to be
-genuinely broken rather than merely slow:
+- [ ] **Security follow-ups**
+  - `CorsConfig` only rejects the literal `"*"`; also reject wildcard patterns combined with
+    `allow-credentials=true`;
+  - `JwtService` has no `kid` / key rotation — design and implement smooth rotation;
+  - a complete request-signing flow (ordering, canonical string, sign, verify) on top of `HashUtils`.
+  - Done means: a test proves a wildcard subdomain + credentials combination is rejected at startup;
+    rotation keeps old tokens valid during a rolling deploy; signing has a round-trip test.
 
-| | Before | After |
-| --- | --- | --- |
-| `beanToMap`, 5 properties | **131 526 ns/op** | **173 ns/op** |
-| hand-written equivalent | 64 ns/op | 64 ns/op |
-| ratio | **2065×** slower | **2.7×** slower |
+- [ ] **Example and documentation**
+  - add curl-able endpoints to `examples/demo-app` for `RedisUtils`, `@RequestLock` and `JwtService`
+    (today only logging, exceptions and pagination are demonstrated);
+  - keep the bilingual docs in sync whenever a new page is added.
+  - Done means: the three capabilities have endpoints and integration tests, and README documents them.
 
-Root cause: `Introspector.getBeanInfo` re-introspected the class on **every call**, and
-`setAccessible` ran on every read. Fixed with a `ClassValue<PropertyDescriptor[]>` cache that also
-opens access once per type. The measured numbers and the selection guidance are now in the javadoc.
+- [ ] **Dependency governance**
+  - `framework-spring-boot-starter` forces `spring-boot-starter-web`, `-validation`, `-aop` and
+    `-data-redis` on every consumer. Assess the impact, then mark the optional ones `optional`.
+  - Done means: an impact note listing what changes for consumers, the dependencies marked optional,
+    and a consumer-side test proving a non-web app starts without them.
 
-## P2 — Low-risk enhancements
+- [ ] **HTTP request/response masking**
+  - `framework-core` has no Jackson/Spring, so masking logged request/response bodies must live in the
+    starter: an observer/hook that reuses `LogSanitizer`.
+  - Decision needed: is this a bean, an aspect, or a JDK `HttpClient` wrapper? Keep it explicit.
+  - Done means: a logged exchange never contains a raw password/token, proven by a captured-log test.
 
-### Basic data-type operations (not started)
+## Rejected — do not reopen without new evidence
 
-From the external review. Candidates:
+- [x] **Do not write our own `StringUtils`** — Java 17 already has `isBlank` / `strip` / `repeat`; the
+  starter uses Spring's `StringUtils` directly; `framework-core` must stay Spring-free.
+- [x] **Do not write our own `CollectionUtils`** — `Collection.isEmpty()` plus the Stream API covers
+  grouping, union and difference.
+- [x] **Do not provide `BeanUtils.copyProperties`** — reflection is slow, fails silently on name/type
+  mismatch and shallow-copies. Guidance instead: hand-written setters for few fields, MapStruct for many.
+- [x] **Do not pull in Hutool-all** — its defaults conflict with this framework's security boundaries
+  (no MD5, fixed-IV-free AES-GCM, strict date parsing).
 
-- explicit number formatting (grouping separators, percentage, scientific-notation switch) — `BigDecimalUtils` only covers arithmetic;
-- two-way business-code conversion (`code -> enum`); currently only `enum -> code` exists;
-- lenient boolean/string parsing (`"1"` / `"Y"` / `"true"`).
+## Completed
 
-### Reflection and bean handling
+### P1 — completed
 
-Done: `BeanMapUtils`.
+- [x] **`DateTimeUtils` contracts unified on throwing with specific messages** — `age` returns `int`
+  and throws on `null` / reversed range; `daysInclusive` throws on `end < start`; `format` validates
+  the pattern before checking the date. `parseDate` / `parseDateTime` still return `null` for blank
+  input by design.
+- [x] **`@ConditionalOnBean` chain hardened** — `LogSanitizer` and `ApiLogAspect` take mandatory
+  collaborators as required parameters and fail fast; `RedisUtils` / `RequestLockAspect` keep their
+  condition because Redis is genuinely optional.
 
-Candidates:
+### Utilities — completed
 
-- field-annotation scanning (collect names and values by annotation) for audit diffs and dynamic queries;
-- deep property comparison for "what changed" scenarios.
+- [x] Bean / map conversion: `BeanMapUtils` (including a performance fix: 131 526 → 173 ns/op, 2065× → 2.7×)
+- [x] File IO and Base64: `FileUtils`
+- [x] Stream IO, classpath resources, system info: `IOUtils` / `ResourceUtils` / `SystemUtils`
+- [x] Unified JSON entry point: `JsonUtils`
+- [x] Programmatic validation with groups: `ValidationUtils`
+- [x] HTTP client: `HttpUtils` / `HttpResult` / `HttpTransportException` + `framework.http.*`
+- [x] Declarative validation: `@InArray` / `@IdCardValid`
+- [x] Response masking: `@Masked` + `MaskType`
+- [x] Unicode whitespace: `CharUtils` (U+3000 / U+00A0)
+- [x] Binary digest overloads and unified null contract: `HashUtils`
+- [x] Formatter cache: `DateTimeUtils.FORMATTER_CACHE`
 
-Note: a `copyProperties` helper is **deliberately not planned** — see the decisions table above.
+### Engineering — completed
 
-### Files and IO
+- [x] Maven Wrapper (`mvnw`, `only-script`, Maven 3.9.9)
+- [x] GitHub Actions matrix (JDK 17/21) running `./mvnw -B -ntp clean verify`
+- [x] Bilingual docs: README, ARCHITECTURE, SECURITY, ROADMAP (English primary + `.zh-CN.md`)
+- [x] 406 / 413 / 503 semantics in `GlobalExceptionHandler` + new error codes
+- [x] Overridable `traceIdFilter` via `@ConditionalOnMissingBean(name = "traceIdFilter")`
+- [x] Dependency upgrades: Spring Boot 3.5.16 / Java 17, `bcprov-jdk18on` 1.78.1 (`optional`)
 
-Done: `FileUtils`.
+## Version notes
 
-Candidates:
+- **3.0.0** (released) contains the breaking `DateTimeUtils` contract change and the fail-fast
+  auto-configuration; everything above in "Completed" is part of it.
+- **3.1.0** (planned) is for the open non-breaking items above.
+- Moving to Spring Boot 4 stays a separate decision: only `LogSanitizer` and `RedisUtils` need Jackson 3
+  adaptation; everything else uses `jakarta.*`, shared by 3 and 4.
 
-- streaming for large files (`readBytes` loads the whole file into memory);
-- CSV reading/writing for export scenarios;
-- archive handling (zip upload/download).
-
-### Observability and performance
-
-- **Configurable `ApiLogAspect` level**: the success path is fixed at INFO and `logArgs`/`logResult` default to true, so every request pays for two full Jackson serializations plus a masking tree walk. Allow DEBUG per endpoint or add global sampling.
-- **MDC propagation across thread pools**: `TraceIdFilter` only covers the servlet thread, so `traceId` is lost inside `@Async` / `CompletableFuture`. A `TaskDecorator` would fix it.
-- **`LogSanitizer` double serialization**: `valueToTree` followed by `writeValueAsString` serializes twice, and `MAX_NODES` bounds traversal rather than the final string size.
-
-### Redis wrapper
-
-- Narrow `hGet` / `hGetAll` to `String` / `Map<String,String>` to match `StringRedisTemplate`;
-- add an explicit evict-on-failure option to `getObject` / `getList` so one bad key cannot cause a permanent 500.
-
-### Security
-
-- `CorsConfig` only rejects the literal `"*"`; `allowed-origin-patterns: ["https://*.example.com"]` combined with `allow-credentials=true` still passes, which effectively lets any subdomain send credentials;
-- `JwtService` has no `kid` / key rotation, so rotating a key forces a re-login for everyone and can cause 401 flapping during rolling deploys;
-- a complete request-signing scheme (ordering, canonical string, signing, verification) on top of the existing HMAC primitives.
-
-### Tests and documentation
-
-- `examples/demo-app` only demonstrates logging, exceptions and pagination. The three most interesting capabilities — `RedisUtils`, `@RequestLock`, `JwtService` — have no curl-able endpoints, and the tests only assert that the beans exist;
-- `docs/` and README are bilingual, so every new page must be written twice.
-
-### Dependency governance
-
-- `framework-spring-boot-starter` makes `spring-boot-starter-web`, `-validation`, `-aop` and `-data-redis` **mandatory** transitive dependencies, so non-web and Redis-free applications pull them in anyway. Marking them `optional` needs an impact assessment for existing consumers.
-
-## Shipped this round
-
-The five low-risk utilities from the external review are implemented and covered by tests:
-
-| Class | Module | API |
-| --- | --- | --- |
-| `IOUtils` | core | `copy(InputStream, OutputStream)`, `copy(InputStream, OutputStream, long limit)`, `readBytes(InputStream)`, `readBytes(InputStream, int maxBytes)`, `readText(InputStream)`, `closeQuietly(Closeable)` |
-| `ResourceUtils` | core | `readBytes(String classpath)`, `readText(String classpath)`, `exists(String classpath)`, `toUri(String classpath)` |
-| `SystemUtils` | core | `pid()`, `javaVersion()`, `jvmName()`, `osName()`, `availableProcessors()`, `usedHeapBytes()`, `maxHeapBytes()`, `uptimeMillis()`, `localIp()` |
-| `JsonUtils` | starter | `toJson(Object)`, `fromJson(String, Class<T>)`, `fromJsonToList(String, Class<T>)`, `convert(Object, Class<T>)` — backed by the injected `ObjectMapper` |
-| `ValidationUtils` | starter | `validate(Object)`, `validate(Object, Class<?>... groups)`, `violations(Object)` — throws `BusinessException` carrying the formatted violations |
-
-Both starter additions are registered in the auto-configuration as **required** collaborators
-(fail fast when missing), which is deliberately the pattern the deferred P1 item wants to move to.
-
-## Shipped recently
-
-| Item | Where |
-| --- | --- |
-| Maven Wrapper | `mvnw` / `.mvn/wrapper`, pinned to Maven 3.9.9 |
-| GitHub Actions matrix | JDK 17/21, `./mvnw -B clean verify` |
-| Bilingual README and docs | English primary + `.zh-CN.md` |
-| 406 / 413 / 503 semantics | `GlobalExceptionHandler` + `CommonErrorCode` |
-| Overridable `traceIdFilter` | `@ConditionalOnMissingBean(name = "traceIdFilter")` |
-| Unicode whitespace | `CharUtils` (U+3000 / U+00A0) |
-| `HashUtils` binary overloads | `byte[]` overloads + unified null contract |
-| `formatter` cache | `DateTimeUtils.FORMATTER_CACHE` |
-| Bean / file / random strings | `BeanMapUtils` / `FileUtils` / `RandomStringUtils` |
-| Declarative validation | `@InArray` / `@IdCardValid` |
-| Response masking | `@Masked` + `MaskType` |
-| `BeanMapUtils` performance fix | `ClassValue` cache, 2065× → 2.7× |
-| HTTP client | `HttpUtils` / `HttpResult` / `HttpTransportException` + `framework.http.*` |
-| `DateTimeUtils` contracts | `age` returns `int` and throws on `null`/`null`-range; `daysInclusive` throws on a reversed range; `format` validates the pattern first |
-| Conditional wiring hardened | mandatory collaborators are required parameters and fail fast |
-| Stream IO, classpath resources, system info | `IOUtils` / `ResourceUtils` / `SystemUtils` |
-| Unified JSON entry point | `JsonUtils` (the injected `ObjectMapper`) |
-| Programmatic validation | `ValidationUtils` (group support) |
-
-## Version upgrade note
-
-Moving to Spring Boot 4 has been assessed: only `LogSanitizer` and `RedisUtils` need Jackson 3
-adaptation (package `com.fasterxml.jackson.*` → `tools.jackson.*`, exceptions become unchecked).
-Everything else uses only `jakarta.*`, which 3 and 4 share. See the known-boundaries section of
-[ARCHITECTURE.md](ARCHITECTURE.md).

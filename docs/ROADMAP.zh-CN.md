@@ -1,168 +1,144 @@
-# 路线图
+# 路线图 —— 跨会话任务清单
 
 [English](ROADMAP.md) | [简体中文](ROADMAP.zh-CN.md)
 
-已完成的能力见 [README](../README.zh-CN.md)。本文件只记录**尚未完成**的改进项。
+> **本文件是本仓库的任务清单，每次新会话开始时先读它。**
+> 每个条目都带勾选框和「完成标准」，便于不依赖历史上下文直接接手。
 
-## P1 — 本轮已完成
+## 怎么读这份清单
 
-两项均已评审并落地。
+- `- [ ]` 未完成，`- [x]` 已完成。**没有构建通过 + 证明它的测试，不要勾选。**
+- **需决策** —— 卡点是产品/设计取舍而不是代码，动手前先问。
+- **已否决** —— 结论已经做过，没有新证据不要重开。
+- README 里的测试数必须与实际一致（`framework-core` / `framework-spring-boot-starter` / `examples/demo-app`）。
 
-### 1. `DateTimeUtils` 契约统一为「抛异常 + 具体信息」
+当前发布目标：下列未勾选项默认进入 **3.1.0**（非破坏性），另有标注的除外。
 
-| 方法 | 修改前 | 修改后 |
-| --- | --- | --- |
-| `age(birthDate, onDate)` | null 入参返回 `null`；倒序提示笼统 | null → `NullPointerException`（消息指明参数名）；倒序 → `IllegalArgumentException`（带上两个日期）；返回类型 `Integer` → `int` |
-| `daysInclusive(start, end)` | `end < start` 静默返回 `0` | 抛 `IllegalArgumentException`，消息带上两个日期 |
-| `fullWeeks` | 继承静默 `0` | 经 `daysInclusive` 抛同样的异常 |
-| `format(date, pattern)` | `date == null` 时跳过 pattern 校验 | **先**校验 pattern，再判断值是否为 null；pattern 合法时 null 仍返回 `null` |
+## 需先决策才能开工
 
-刻意保留：`parseDate` / `parseDateTime` 对空白输入仍返回 `null`。这是文档化的契约（"无值"而非"错值"），
-不是静默失败；改动它会破坏所有 `if (parsed != null)` 形式的调用方。
+- [ ] **`RedisUtils` 之上的 `CacheService` 抽象**
+  - 需决策：接口边界（`get` / `put` / `evict` / `getOrLoad`？）、是否现在引入 Caffeine / 二级缓存、
+    `RedisUtils` 是继续对外暴露还是退为内部实现。
+  - 完成标准：业务代码只依赖 `CacheService`；有一个可用实现；有测试证明 `getOrLoad` 只加载一次；
+    文档说明两者的取舍。
 
-**破坏性变更**：`age` 改为返回 `int` 并在 null / 倒序时抛异常；`daysInclusive` 倒序时抛异常。
-需要升大版本。
+- [ ] **`framework-test` 模块**
+  - 需决策：独立 Maven 模块还是挂在 starter 上的 `test-jar`？Testcontainers 是否作为可选依赖、
+    CI 是否运行它？
+  - 完成标准：使用方用一个注解就能对真实 Redis 写集成测试，另有 JWT 工厂，并在
+    `examples/demo-app` 里有示例。
 
-### 2. `@ConditionalOnBean` 装配链——必需协作者改为快速失败
+- [ ] **MapStruct 集成**
+  - 需决策：提供示例模块，还是接入 `scripts/new-project.ps1` 让生成的项目开箱即用？版本选哪个，
+    是否 `optional`？
+  - 完成标准：生成的项目不加额外步骤就能编译 `@Mapper`，且该选择已记录进 `docs/ARCHITECTURE.*`。
 
-`LogSanitizer` 不再有 `@ConditionalOnBean(ObjectMapper.class)`，`ApiLogAspect` 不再有
-`@ConditionalOnBean(LogSanitizer.class)`。两者都把协作者作为必需参数，缺失时上下文带清晰原因失败，
-而不是静默关闭访问日志。
+## 可直接实施（无需决策）
 
-`RedisUtils` 与 `RequestLockAspect` **保留** `@ConditionalOnBean(StringRedisTemplate.class)`——
-这个条件是有意的，因为 Redis 确实是可选的。现在的判断标准只有一条：*没有它框架还能正常工作吗？*
-能 → 条件装配；不能 → 必需依赖。
+- [ ] **基础数据类型辅助**
+  - 数值格式化（千分位、百分比、科学计数法开关）——`BigDecimalUtils` 目前只做运算；
+  - 业务错误码双向转换（`code -> enum`），目前只有 `enum -> code`；
+  - 宽容的布尔/字符串解析（`"1"` / `"Y"` / `"true"`）。
+  - 完成标准：辅助方法齐备且有边界测试；`code -> enum` 明确处理未知 code 的情况。
 
-## 对「外部评审建议」的处理决定
+- [ ] **`BeanMapUtils` 之外的反射/Bean 工具**
+  - 字段注解扫描（按注解收集属性名与值），供审计 diff、动态查询使用；
+  - 深度属性比较，用于「变更前后差异」报表。
+  - 完成标准：两者都能处理嵌套 Bean，并有负向测试（循环引用、null、类型不匹配）。
+  - 注意：`copyProperties` 类助手继续**否决**，见下文。
 
-外部评审提出了一批补充建议，逐条结论如下：
+- [ ] **`FileUtils` 之外的文件与 IO**
+  - 大文件流式处理（当前 `readBytes` 会整文件载入内存）；
+  - CSV 读写，服务于导出场景；
+  - 压缩与解包（zip 上传/下载）。
+  - 完成标准：大文件走流式路径；CSV 能正确round-trip 引号、内嵌逗号与 CRLF。
 
-| 建议 | 结论 | 理由 |
-| --- | --- | --- |
-| 自建 `StringUtils` | **不做** | Java 17 已有 `isBlank` / `strip` / `repeat`；starter 侧直接用 Spring 的 `StringUtils`；`framework-core` 按定位不引入 Spring。只写文档约定，不新增代码。 |
-| 自建 `CollectionUtils` | **不做** | `Collection.isEmpty()` 配合 Stream API 已覆盖分组、交并差。理由同上。 |
-| `BeanUtils.copyProperties` | **明确劝阻** | 反射拷贝性能差、字段名/类型不匹配时静默跳过、且是浅拷贝。改为在文档里引导：字段少手写 setter，字段多上 MapStruct。 |
-| `BeanMapUtils` 性能边界 | **已做** | 实测并修复，见下。 |
-| `IOUtils`（流拷贝、限长读取、静默关闭） | **已完成** | 纯 Java、零依赖，且是真实缺口（限长读取是防 OOM 的护栏）。 |
-| `ResourceUtils`（读 classpath 资源） | **已完成** | 纯 Java、零依赖，与 `IOUtils` 配套。 |
-| `SystemUtils`（PID、JVM、CPU、堆、本机 IP） | **已完成** | 纯 Java、零依赖，诊断与健康检查有用。 |
-| `JsonUtils`（统一 `ObjectMapper`） | **已完成** | starter 侧。必须复用与 `RedisUtils` **同一个注入的 `ObjectMapper`**，否则缓存数据的写入与读取可能用不同的序列化配置。 |
-| `ValidationUtils`（手动校验 → `BusinessException`） | **已完成** | starter 侧。补充分组校验与编程式校验，并把 `ConstraintViolation` 转成统一错误信封。 |
-| `HttpUtils` | **已完成** | 决定：用 JDK `java.net.http.HttpClient`，零新依赖。已在 `framework-core` 实现，连接超时 3 秒 / 请求超时 10 秒、不跟随重定向、不自动重试，`sendWithRetry` 仅允许幂等方法。熔断与请求/响应脱敏不在此处——前者属于弹性库，后者属于 starter 的 `LogSanitizer`。 |
-| 在 `RedisUtils` 之上抽象 `CacheService` | **P2** | 架构级改动：接口边界、是否引入 Caffeine、与 `RedisUtils` 的关系。 |
-| `framework-test` 模块 | **P2** | 结构性新增：独立模块还是 test-jar，Testcontainers 是否作为可选依赖。 |
-| MapStruct 集成 | **P2** | 需决定是提供示例工程，还是接入脚手架模板。 |
+- [ ] **可观测性与性能**
+  - `ApiLogAspect` 的成功路径日志级别可配（当前固定 INFO，而 `logArgs`/`logResult` 默认 true，
+    每个请求要付两次全量 Jackson 序列化）；
+  - MDC 跨线程池透传（`TaskDecorator`），让 `@Async` 保留 `traceId`；
+  - 去掉 `LogSanitizer` 的双重序列化（先 `valueToTree` 再 `writeValueAsString`），并限制最终字符串
+    大小而不只是节点数。
+  - 完成标准：日志级别可按接口配置；异步测试证明 `traceId` 不丢；脱敏器不再序列化两次。
 
-### `BeanMapUtils`——先实测，再修复
+- [ ] **Redis 封装打磨**
+  - `hGet` / `hGetAll` 返回类型从 `Object` / `Map<Object,Object>` 收窄为 `String` /
+    `Map<String,String>`；
+  - `getObject` / `getList` 增加显式的「失败即删除」选项，避免单条坏 key 造成持续 500。
+  - 完成标准：签名与 `StringRedisTemplate` 对齐；有测试证明脏数据会被清除并返回 `null`。
 
-写性能边界时实测了反射路径，结果不是"慢"而是**真有问题**：
+- [ ] **安全后续**
+  - `CorsConfig` 目前只拦字面 `"*"`，需同时拦「通配符模式 + `allow-credentials=true`」的组合；
+  - `JwtService` 没有 `kid` / 密钥轮换，需设计并实现平滑轮换；
+  - 建立在 `HashUtils` 之上的完整请求签名流程（排序、规范串、签名、验签）。
+  - 完成标准：有测试证明「通配符子域 + 凭证」在启动时被拒；轮换期间旧 token 仍可用；
+    签名有往返测试。
 
-| | 修复前 | 修复后 |
-| --- | --- | --- |
-| `beanToMap`（5 个属性） | **131 526 ns/op** | **173 ns/op** |
-| 手写等价实现 | 64 ns/op | 64 ns/op |
-| 差距 | **慢 2065 倍** | **慢 2.7 倍** |
+- [ ] **示例与文档**
+  - `examples/demo-app` 增加 `RedisUtils`、`@RequestLock`、`JwtService` 的可 curl 端点
+    （目前只演示了日志、异常与分页）；
+  - 新增页面时保持双语文档同步。
+  - 完成标准：三项能力都有端点与集成测试，README 有对应说明。
 
-根因：`Introspector.getBeanInfo` 在**每次调用**都重新内省类，且 `setAccessible` 每次读取都执行。
-改为 `ClassValue<PropertyDescriptor[]>` 缓存，并在缓存构建阶段一次性开放访问权限。
-实测数据与选型引导已写入 javadoc。
+- [ ] **依赖治理**
+  - `framework-spring-boot-starter` 把 `spring-boot-starter-web`、`-validation`、`-aop`、`-data-redis`
+    强制传递给每个使用方。先评估影响，再把可选的改为 `optional`。
+  - 完成标准：给出影响说明（使用方会受何影响）、完成标记，并有测试证明非 Web 应用不依赖它们也能启动。
 
-## P2 — 低风险增强
+- [ ] **HTTP 请求/响应脱敏**
+  - `framework-core` 不依赖 Jackson/Spring，因此日志脱敏必须在 starter 侧做：一个复用 `LogSanitizer`
+    的观察者/钩子。
+  - 需决策：做成 Bean、切面，还是包装 JDK `HttpClient`？需要明确。
+  - 完成标准：被捕获的日志中不出现原始密码/令牌，并由测试证明。
 
-### 基础数据类型操作（待补）
+## 已否决 —— 没有新证据不要重开
 
-来自外部评审。候选：
+- [x] **不自建 `StringUtils`** —— Java 17 已有 `isBlank` / `strip` / `repeat`；starter 直接用 Spring 的
+  `StringUtils`；`framework-core` 必须保持与 Spring 无关。
+- [x] **不自建 `CollectionUtils`** —— `Collection.isEmpty()` 加 Stream API 已覆盖分组、交并差。
+- [x] **不提供 `BeanUtils.copyProperties`** —— 反射慢、字段名/类型不匹配时静默跳过、且是浅拷贝。
+  改为文档引导：字段少手写 setter，字段多上 MapStruct。
+- [x] **不引入 Hutool-all** —— 其默认行为与本框架的安全边界冲突（无 MD5、AES-GCM 不用固定 IV、
+  严格日期解析）。
 
-- 数值显式格式化（千分位、百分比、科学计数法开关）——`BigDecimalUtils` 目前只覆盖运算；
-- 业务错误码双向转换（`code -> enum`），目前只有 `enum -> code`；
-- 宽容的布尔/字符串解析（`"1"` / `"Y"` / `"true"`）。
+## 已完成
 
-### 反射与 Bean 处理
+### P1 —— 已完成
 
-已完成：`BeanMapUtils`。
+- [x] **`DateTimeUtils` 契约统一为抛异常并带具体信息** —— `age` 返回 `int` 并在 null / 倒序时抛异常；
+  `daysInclusive` 倒序抛异常；`format` 先校验 pattern 再判断值是否为 null。
+  `parseDate` / `parseDateTime` 对空白输入仍返回 `null`，这是刻意保留。
+- [x] **`@ConditionalOnBean` 装配链加固** —— `LogSanitizer` 与 `ApiLogAspect` 把必需协作者作为必需
+  参数，缺失时快速失败；`RedisUtils` / `RequestLockAspect` 保留条件装配，因为 Redis 确实是可选的。
 
-候选：
+### 工具类 —— 已完成
 
-- 字段注解扫描（按注解收集属性名与值），供审计 diff、动态查询使用；
-- 深度属性比较，用于"变更前后差异"场景。
+- [x] Bean ↔ Map 互转：`BeanMapUtils`（含性能修复：131 526 → 173 ns/op，2065× → 2.7×）
+- [x] 文件读写与 Base64：`FileUtils`
+- [x] 流 IO、classpath 资源、系统信息：`IOUtils` / `ResourceUtils` / `SystemUtils`
+- [x] JSON 统一入口：`JsonUtils`
+- [x] 带分组的编程式校验：`ValidationUtils`
+- [x] HTTP 客户端：`HttpUtils` / `HttpResult` / `HttpTransportException` + `framework.http.*`
+- [x] 声明式校验：`@InArray` / `@IdCardValid`
+- [x] 响应脱敏：`@Masked` + `MaskType`
+- [x] Unicode 空白处理：`CharUtils`（U+3000 / U+00A0）
+- [x] 摘要二进制重载与 null 契约统一：`HashUtils`
+- [x] 格式化器缓存：`DateTimeUtils.FORMATTER_CACHE`
 
-说明：`copyProperties` 类助手**明确不规划**，理由见上方决定表。
+### 工程 —— 已完成
 
-### 文件与 IO
+- [x] Maven Wrapper（`mvnw`，`only-script`，锁定 Maven 3.9.9）
+- [x] GitHub Actions 矩阵（JDK 17/21）执行 `./mvnw -B -ntp clean verify`
+- [x] 双语文档：README、ARCHITECTURE、SECURITY、ROADMAP（英文主版 + `.zh-CN.md`）
+- [x] `GlobalExceptionHandler` 的 406 / 413 / 503 语义与对应错误码
+- [x] `traceIdFilter` 可通过 `@ConditionalOnMissingBean(name = "traceIdFilter")` 覆盖
+- [x] 依赖升级：Spring Boot 3.5.16 / Java 17、`bcprov-jdk18on` 1.78.1（`optional`）
 
-已完成：`FileUtils`。
+## 版本说明
 
-候选：
+- **3.0.0**（本次发布）包含 `DateTimeUtils` 的破坏性契约变更与快速失败的自动装配；上述「已完成」
+  全部属于它。
+- **3.1.0**（计划）承载上面未勾选的非破坏性事项。
+- 升级到 Spring Boot 4 仍是独立决策：只有 `LogSanitizer` 与 `RedisUtils` 需要适配 Jackson 3；
+  其余代码只用 `jakarta.*`，而 3 与 4 共用同一命名空间。
 
-- 大文件流式处理（当前 `readBytes` 会整文件载入内存）；
-- CSV 读写，配合导出场景；
-- 压缩与解包（zip 上传/下载）。
-
-### 可观测性与性能
-
-- **`ApiLogAspect` 日志级别可调**：成功路径固定 INFO，且 `logArgs` / `logResult` 默认 true，每个请求要付两次全量 Jackson 序列化加一次脱敏树遍历。建议支持按接口降到 DEBUG，或提供全局采样。
-- **MDC 跨线程池透传**：`TraceIdFilter` 只覆盖 servlet 线程，`@Async` / `CompletableFuture` 里 traceId 会丢。可提供 `TaskDecorator`。
-- **`LogSanitizer` 双重序列化**：先 `valueToTree` 再 `writeValueAsString`，等于序列化两次；`MAX_NODES` 只限制遍历节点数，不限制最终字符串大小。
-
-### Redis 封装
-
-- `hGet` / `hGetAll` 的返回类型应收窄为 `String` / `Map<String,String>`，与 `StringRedisTemplate` 的契约一致；
-- `getObject` / `getList` 增加显式的"失败即删除"选项，避免单条坏 key 造成持续 500。
-
-### 安全
-
-- `CorsConfig` 只拦字面 `"*"`；`allowed-origin-patterns: ["https://*.example.com"]` 配合 `allow-credentials=true` 仍能通过校验，语义上等于任意子域可携带凭证；
-- `JwtService` 不支持 `kid` 与密钥轮换，轮换会让所有人重新登录，滚动发布期间还可能出现 401 抖动；
-- 完整的请求签名方案（排序、拼规范串、签名、验签），建立在已有 HMAC 原语之上。
-
-### 测试与文档
-
-- `examples/demo-app` 目前只演示了日志、异常与分页；三个最有卖点的能力（`RedisUtils`、`@RequestLock`、`JwtService`）没有可 curl 的端点，测试里也只断言 Bean 存在；
-- `docs/` 与 README 已双语，后续每新增一页都要写两遍。
-
-### 依赖治理
-
-- `framework-spring-boot-starter` 把 `spring-boot-starter-web`、`-validation`、`-aop`、`-data-redis` 都作为**强制**传递依赖，非 Web / 无 Redis 的应用会被一并拖入。改为 `optional` 需要评估对现有使用方的影响。
-
-## 本轮已完成
-
-外部评审中五项低风险工具已实现并补齐测试：
-
-| 类 | 模块 | API |
-| --- | --- | --- |
-| `IOUtils` | core | `copy(InputStream, OutputStream)`、`copy(InputStream, OutputStream, long limit)`、`readBytes(InputStream)`、`readBytes(InputStream, int maxBytes)`、`readText(InputStream)`、`closeQuietly(Closeable)` |
-| `ResourceUtils` | core | `readBytes(String classpath)`、`readText(String classpath)`、`exists(String classpath)`、`toUri(String classpath)` |
-| `SystemUtils` | core | `pid()`、`javaVersion()`、`jvmName()`、`osName()`、`availableProcessors()`、`usedHeapBytes()`、`maxHeapBytes()`、`uptimeMillis()`、`localIp()` |
-| `JsonUtils` | starter | `toJson(Object)`、`fromJson(String, Class<T>)`、`fromJsonToList(String, Class<T>)`、`convert(Object, Class<T>)`——复用注入的 `ObjectMapper` |
-| `ValidationUtils` | starter | `validate(Object)`、`validate(Object, Class<?>... groups)`、`violations(Object)`——抛携带已格式化校验信息的 `BusinessException` |
-
-两个 starter 新增项在自动装配里都作为**必需**协作者注册（缺失时快速失败），这正是被延后的那个 P1 项想迁移到的写法。
-
-## 已完成（近期）
-
-| 项 | 落点 |
-| --- | --- |
-| Maven Wrapper | `mvnw` / `.mvn/wrapper`，锁定 Maven 3.9.9 |
-| GitHub Actions 矩阵 | JDK 17/21，`./mvnw -B clean verify` |
-| 双语 README 与 docs | 英文主版 + `.zh-CN.md` 译本 |
-| 406 / 413 / 503 语义 | `GlobalExceptionHandler` + `CommonErrorCode` |
-| `traceIdFilter` 可覆盖 | `@ConditionalOnMissingBean(name = "traceIdFilter")` |
-| Unicode 空白 | `CharUtils`（U+3000 / U+00A0） |
-| `HashUtils` 二进制重载 | `byte[]` 重载 + null 语义统一 |
-| `formatter` 缓存 | `DateTimeUtils.FORMATTER_CACHE` |
-| Bean / 文件 / 随机串 | `BeanMapUtils` / `FileUtils` / `RandomStringUtils` |
-| 声明式校验 | `@InArray` / `@IdCardValid` |
-| 响应脱敏 | `@Masked` + `MaskType` |
-| `BeanMapUtils` 性能修复 | `ClassValue` 缓存，2065× → 2.7× |
-| HTTP 客户端 | `HttpUtils` / `HttpResult` / `HttpTransportException` + `framework.http.*` |
-| `DateTimeUtils` 契约统一 | `age` 返回 `int` 并在 null / 倒序时抛异常；`daysInclusive` 倒序抛异常；`format` 先校验 pattern |
-| 装配链加固 | 必需协作者改为必需参数，缺失时快速失败 |
-| 流 IO、classpath 资源、系统信息 | `IOUtils` / `ResourceUtils` / `SystemUtils` |
-| 统一 JSON 入口 | `JsonUtils`（复用注入的 `ObjectMapper`） |
-| 编程式校验 | `ValidationUtils`（支持分组） |
-
-## 版本升级提示
-
-升级到 Spring Boot 4 的额外工作量已评估：只有 `LogSanitizer` 与 `RedisUtils` 需要适配 Jackson 3
-（包名 `com.fasterxml.jackson.*` → `tools.jackson.*`，异常改为 unchecked）；其余代码只用 `jakarta.*`，
-3 与 4 共用同一命名空间。详见 [ARCHITECTURE.zh-CN.md](ARCHITECTURE.zh-CN.md) 的已知边界。
