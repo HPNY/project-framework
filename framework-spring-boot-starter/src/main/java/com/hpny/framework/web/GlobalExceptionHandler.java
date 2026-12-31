@@ -26,8 +26,6 @@ import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.ConstraintViolation;
-import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -69,16 +67,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BindException.class)
     public ResponseEntity<ApiResponse<Void>> handleBindException(BindException ex, HttpServletRequest request) {
         return badRequest(formatBindingErrors(ex.getBindingResult()), request, ex);
-    }
-
-    @ExceptionHandler(ConstraintViolationException.class)
-    public ResponseEntity<ApiResponse<Void>> handleConstraintViolation(ConstraintViolationException ex,
-                                                                        HttpServletRequest request) {
-        String message = ex.getConstraintViolations() == null ? null
-                : ex.getConstraintViolations().stream()
-                .map(this::formatConstraintViolation)
-                .collect(Collectors.joining("; "));
-        return badRequest(message, request, ex);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -209,11 +197,6 @@ public class GlobalExceptionHandler {
                 .map(DefaultMessageSourceResolvable::getDefaultMessage)
                 .filter(message -> message != null && !message.trim().isEmpty())
                 .collect(Collectors.joining("; "));
-    }
-
-    private String formatConstraintViolation(ConstraintViolation<?> violation) {
-        String path = violation.getPropertyPath() == null ? "" : violation.getPropertyPath().toString();
-        return (path.isEmpty() ? "" : path + ": ") + violation.getMessage();
     }
 
     private String safeMessage(FieldError error) {

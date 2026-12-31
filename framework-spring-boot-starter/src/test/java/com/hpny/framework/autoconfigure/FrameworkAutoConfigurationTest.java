@@ -35,7 +35,15 @@ class FrameworkAutoConfigurationTest {
             Validation.buildDefaultValidatorFactory().getValidator();
 
     private final WebApplicationContextRunner runner = new WebApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(FrameworkAutoConfiguration.class))
+            .withConfiguration(AutoConfigurations.of(
+                    FrameworkAutoConfiguration.class,
+                    FrameworkWebAutoConfiguration.class,
+                    FrameworkLoggingAutoConfiguration.class,
+                    FrameworkHttpLoggingAutoConfiguration.class,
+                    FrameworkValidationAutoConfiguration.class,
+                    FrameworkValidationWebAutoConfiguration.class,
+                    FrameworkRedisAutoConfiguration.class,
+                    FrameworkLockAutoConfiguration.class))
             .withBean(ObjectMapper.class, ObjectMapper::new)
             .withBean(Validator.class, () -> VALIDATOR);
 

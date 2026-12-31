@@ -34,6 +34,23 @@
             <artifactId>framework-spring-boot-starter</artifactId>
             <version>${framework.version}</version>
         </dependency>
+        <!-- starter 的 Web / Validation / AOP / Redis 依赖为可选，这里按业务服务需要显式声明 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.hpny</groupId>
             <artifactId>framework-test</artifactId>

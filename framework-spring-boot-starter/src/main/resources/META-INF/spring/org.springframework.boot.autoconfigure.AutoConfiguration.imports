@@ -1,1 +1,8 @@
 com.hpny.framework.autoconfigure.FrameworkAutoConfiguration
+com.hpny.framework.autoconfigure.FrameworkWebAutoConfiguration
+com.hpny.framework.autoconfigure.FrameworkLoggingAutoConfiguration
+com.hpny.framework.autoconfigure.FrameworkHttpLoggingAutoConfiguration
+com.hpny.framework.autoconfigure.FrameworkValidationAutoConfiguration
+com.hpny.framework.autoconfigure.FrameworkValidationWebAutoConfiguration
+com.hpny.framework.autoconfigure.FrameworkRedisAutoConfiguration
+com.hpny.framework.autoconfigure.FrameworkLockAutoConfiguration
