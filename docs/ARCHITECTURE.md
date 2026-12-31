@@ -37,18 +37,18 @@ The entry point is `FrameworkAutoConfiguration`, annotated with `@AutoConfigurat
 | `GlobalExceptionHandler` | Servlet web application; no bean of the same type |
 | `CorsConfig` | `framework.web.cors.enabled=true`; no bean of the same type |
 | `FilterRegistrationBean<TraceIdFilter>` | Servlet web application; `framework.logging.trace-id.enabled` defaults to true |
-| `LogSanitizer` | An `ObjectMapper` is present |
-| `ApiLogAspect` | `LogSanitizer` and AspectJ present; `framework.logging.api.enabled` defaults to true |
+| `LogSanitizer` | An `ObjectMapper` is present — a **required** dependency, so a missing one fails fast |
+| `ApiLogAspect` | `LogSanitizer` is **required** (fails fast when missing); AspectJ present; `framework.logging.api.enabled` defaults to true |
 | `JwtService` | `framework.jwt.enabled=true`; no bean of the same type |
-| `RedisUtils` | `StringRedisTemplate` and `ObjectMapper` present |
-| `RequestLockAspect` | `StringRedisTemplate` present; AspectJ available |
+| `RedisUtils` | `StringRedisTemplate` and `ObjectMapper` present — Redis is **optional**, so this one degrades quietly |
+| `RequestLockAspect` | `StringRedisTemplate` present — likewise optional; AspectJ available |
 | `JsonUtils` | An `ObjectMapper` is present — a **required** dependency, so a missing one fails fast |
 | `ValidationUtils` | A `Validator` is present — a **required** dependency, so a missing one fails fast |
 | `HttpClient` | No user-defined `HttpClient` bean; built from `framework.http.*` and shared as a singleton (it owns a connection pool and a selector thread) |
 
 Auto-configuration runs after `RedisAutoConfiguration` and `JacksonAutoConfiguration` so it can reuse the `StringRedisTemplate` and `ObjectMapper` created by Spring Boot. A consumer project can declare a bean of the same type to override the default implementation.
 
-> Note on style: older beans here use `@ConditionalOnBean` and therefore degrade silently, while `JsonUtils` and `ValidationUtils` take their collaborator as a required parameter and fail fast. Unifying them is a tracked P1 item — see [ROADMAP.md](ROADMAP.md).
+> Why two styles coexist: `@ConditionalOnBean` is used **only** where the collaborator is genuinely optional (Redis). Where it is mandatory (`ObjectMapper` for the log sanitizer, `Validator` for validation, `LogSanitizer` for the aspect) the bean takes it as a required parameter, so a missing dependency fails the context with a clear message instead of silently disabling a capability. The test is *"can the framework still work without it?"*
 
 ## 4. Request pipeline
 

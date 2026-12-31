@@ -4,25 +4,34 @@
 
 已完成的能力见 [README](../README.zh-CN.md)。本文件只记录**尚未完成**的改进项。
 
-## P1 — 会改变公开行为，需单独评审
+## P1 — 本轮已完成
 
-### 1. 统一 `DateTimeUtils` 的 null 与边界契约
+两项均已评审并落地。
 
-| 位置 | 现状 | 问题 |
+### 1. `DateTimeUtils` 契约统一为「抛异常 + 具体信息」
+
+| 方法 | 修改前 | 修改后 |
 | --- | --- | --- |
-| `age(null, x)` | 返回 `null` | 同类 `startOfDay` / `daysInclusive` 都用 `Objects.requireNonNull` 抛异常 |
-| `daysInclusive(start, end)`（`end` 早于 `start`） | 静默返回 `0` | 闭区间合法最小值是 1，返回 0 只能意味着参数写反了 |
-| `format(date, pattern)`（`date` 为 null） | 跳过 pattern 校验 | 同一方法是否报错取决于无关入参 |
+| `age(birthDate, onDate)` | null 入参返回 `null`；倒序提示笼统 | null → `NullPointerException`（消息指明参数名）；倒序 → `IllegalArgumentException`（带上两个日期）；返回类型 `Integer` → `int` |
+| `daysInclusive(start, end)` | `end < start` 静默返回 `0` | 抛 `IllegalArgumentException`，消息带上两个日期 |
+| `fullWeeks` | 继承静默 `0` | 经 `daysInclusive` 抛同样的异常 |
+| `format(date, pattern)` | `date == null` 时跳过 pattern 校验 | **先**校验 pattern，再判断值是否为 null；pattern 合法时 null 仍返回 `null` |
 
-改成抛异常属于**破坏性变更**：现有调用方可能依赖 `null` 返回。建议路径：新增显式命名的 `ageOrThrow` / `daysInclusiveOrThrow`，把静默版本标记为 `@Deprecated`，下一个大版本再移除。
+刻意保留：`parseDate` / `parseDateTime` 对空白输入仍返回 `null`。这是文档化的契约（"无值"而非"错值"），
+不是静默失败；改动它会破坏所有 `if (parsed != null)` 形式的调用方。
 
-### 2. 加固 `@ConditionalOnBean` 装配链
+**破坏性变更**：`age` 改为返回 `int` 并在 null / 倒序时抛异常；`daysInclusive` 倒序时抛异常。
+需要升大版本。
 
-`LogSanitizer` 依赖 `@ConditionalOnBean(ObjectMapper.class)`，`ApiLogAspect` 又依赖
-`@ConditionalOnBean(LogSanitizer.class)`。Spring Boot 官方不建议在自动配置里用 `@ConditionalOnBean`：
-一旦装配顺序变化，两个 Bean 会**连带静默消失，且没有任何启动告警**。
+### 2. `@ConditionalOnBean` 装配链——必需协作者改为快速失败
 
-建议改为必需构造参数（缺失时快速失败并给出清晰原因），或至少加显式日志。
+`LogSanitizer` 不再有 `@ConditionalOnBean(ObjectMapper.class)`，`ApiLogAspect` 不再有
+`@ConditionalOnBean(LogSanitizer.class)`。两者都把协作者作为必需参数，缺失时上下文带清晰原因失败，
+而不是静默关闭访问日志。
+
+`RedisUtils` 与 `RequestLockAspect` **保留** `@ConditionalOnBean(StringRedisTemplate.class)`——
+这个条件是有意的，因为 Redis 确实是可选的。现在的判断标准只有一条：*没有它框架还能正常工作吗？*
+能 → 条件装配；不能 → 必需依赖。
 
 ## 对「外部评审建议」的处理决定
 
@@ -146,6 +155,8 @@
 | 响应脱敏 | `@Masked` + `MaskType` |
 | `BeanMapUtils` 性能修复 | `ClassValue` 缓存，2065× → 2.7× |
 | HTTP 客户端 | `HttpUtils` / `HttpResult` / `HttpTransportException` + `framework.http.*` |
+| `DateTimeUtils` 契约统一 | `age` 返回 `int` 并在 null / 倒序时抛异常；`daysInclusive` 倒序抛异常；`format` 先校验 pattern |
+| 装配链加固 | 必需协作者改为必需参数，缺失时快速失败 |
 | 流 IO、classpath 资源、系统信息 | `IOUtils` / `ResourceUtils` / `SystemUtils` |
 | 统一 JSON 入口 | `JsonUtils`（复用注入的 `ObjectMapper`） |
 | 编程式校验 | `ValidationUtils`（支持分组） |

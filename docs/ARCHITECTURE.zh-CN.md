@@ -37,18 +37,18 @@ examples/demo-app（或脚本生成的新业务服务）
 | `GlobalExceptionHandler` | Servlet Web 应用；不存在同类型 Bean |
 | `CorsConfig` | `framework.web.cors.enabled=true`；不存在同类型 Bean |
 | `FilterRegistrationBean<TraceIdFilter>` | Servlet Web 应用；`framework.logging.trace-id.enabled` 默认 true |
-| `LogSanitizer` | 存在 `ObjectMapper` |
-| `ApiLogAspect` | 存在 `LogSanitizer`、AspectJ；`framework.logging.api.enabled` 默认 true |
+| `LogSanitizer` | 存在 `ObjectMapper`——**必需依赖**，缺失时快速失败 |
+| `ApiLogAspect` | `LogSanitizer` 为**必需**（缺失时快速失败）；AspectJ 可用；`framework.logging.api.enabled` 默认 true |
 | `JwtService` | `framework.jwt.enabled=true`；不存在同类型 Bean |
-| `RedisUtils` | 存在 `StringRedisTemplate`、`ObjectMapper` |
-| `RequestLockAspect` | 存在 `StringRedisTemplate`；AspectJ 可用 |
+| `RedisUtils` | 存在 `StringRedisTemplate`、`ObjectMapper`——Redis 是**可选**的，因此此处安静降级 |
+| `RequestLockAspect` | 存在 `StringRedisTemplate`——同上，属可选装配；AspectJ 可用 |
 | `JsonUtils` | 存在 `ObjectMapper`——**必需依赖**，缺失时快速失败 |
 | `ValidationUtils` | 存在 `Validator`——**必需依赖**，缺失时快速失败 |
 | `HttpClient` | 不存在用户自定义的 `HttpClient` Bean 时创建；由 `framework.http.*` 配置，并作为单例共享（它持有连接池与选择器线程） |
 
 自动装配排在 `RedisAutoConfiguration` 和 `JacksonAutoConfiguration` 之后，确保可以复用 Boot 创建的 `StringRedisTemplate` 与 `ObjectMapper`。业务项目可以声明同类型 Bean 覆盖默认实现。
 
-> 写法说明：较早的 Bean 使用 `@ConditionalOnBean`，因此会静默降级；而 `JsonUtils` 与 `ValidationUtils` 把协作者作为必需参数，缺失时快速失败。统一两者是一个已记录的 P1 待办，见 [ROADMAP.zh-CN.md](ROADMAP.zh-CN.md)。
+> 为什么两种写法并存：`@ConditionalOnBean` **只**用于协作者确实可选的场景（Redis）。协作者必需时（日志脱敏器需要 `ObjectMapper`、校验需要 `Validator`、切面需要 `LogSanitizer`），Bean 方法把协作者作为必需参数，缺失时带清晰原因让上下文启动失败，而不是静默关闭某项能力。判断标准只有一条：*没有它框架还能正常工作吗？*
 
 ## 4. 请求处理链路
 

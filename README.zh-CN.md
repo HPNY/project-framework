@@ -138,7 +138,7 @@ cd ..\order-service
 | 工具类 | 主要能力 | 要点与约定 |
 | --- | --- | --- |
 | `BigDecimalUtils` | `add/sub/mul/div/round` 的 `double` 与 `BigDecimal` 重载、百分比、解析 | 统一用 `BigDecimal.valueOf` 转换 double，避免二进制浮点误差；除零与负数精度显式报错；只提供通用数值运算 |
-| `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析，非法日期（如 `2024-02-30`）抛 `DateTimeParseException` 而不是静默纠正；空白输入返回 `null` |
+| `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析，非法日期（如 `2024-02-30`）抛 `DateTimeParseException` 而不是静默纠正；空白输入返回 `null`；`age` 返回 `int` 并在 null / 倒序时抛异常，`daysInclusive` 倒序时抛异常（而不是静默返回 `0`），`format` 即使日期为 null 也会先校验 pattern |
 | `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；空白处理感知 Unicode（全角空格 U+3000 与不换行空格 U+00A0 一并去除）并统一大写；支持 81/82/83 港澳台居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常 |
 | `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
 | `BeanMapUtils` | Bean ↔ `Map<String,Object>` 互转 | 基于 JDK 自带 `Introspector`，遵守 JavaBeans 语义（只处理可读属性，不碰静态/transient/计算属性）；`beanToMap(bean, true)` 可保留 null；`mapToBean` 支持数字与 `String` 互转，**类型不兼容时抛异常而不是静默丢数据** |
@@ -357,8 +357,8 @@ framework:
 .\mvnw.cmd test
 ```
 
-- `framework-core`：110 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息、针对真实本地服务的 HTTP 调用）。
-- `framework-spring-boot-starter`：82 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
+- `framework-core`：111 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息、针对真实本地服务的 HTTP 调用）。
+- `framework-spring-boot-starter`：83 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、TraceId、JWT 签发校验与篡改检测、Redis、CORS、防重提交锁与锁 key 生成等）。
 - `examples/demo-app`：7 个集成测试（真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 

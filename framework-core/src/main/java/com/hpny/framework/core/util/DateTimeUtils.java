@@ -53,12 +53,34 @@ public final class DateTimeUtils {
         return dateTime == null ? null : dateTime.format(DATE_TIME_FORMATTER);
     }
 
+    /**
+     * 按指定 pattern 格式化日期。
+     *
+     * <p>pattern 会<b>先</b>校验、再判断日期是否为 {@code null}。否则
+     * {@code format(null, "非法 pattern")} 会静默返回 {@code null}，而同一个笔误在日期非空时
+     * 才报错——"是否校验"取决于一个无关入参，问题会被延后暴露。</p>
+     *
+     * @param date    待格式化日期，可为 {@code null}
+     * @param pattern 日期格式，不能为空白
+     * @return 格式化结果；{@code date} 为 {@code null} 时返回 {@code null}
+     * @throws IllegalArgumentException pattern 为空
+     */
     public static String format(LocalDate date, String pattern) {
-        return date == null ? null : date.format(formatter(pattern));
+        DateTimeFormatter dateFormatter = formatter(pattern);
+        return date == null ? null : date.format(dateFormatter);
     }
 
+    /**
+     * 按指定 pattern 格式化日期时间。pattern 先校验、再判断入参是否为 {@code null}。
+     *
+     * @param dateTime 待格式化日期时间，可为 {@code null}
+     * @param pattern  日期格式，不能为空白
+     * @return 格式化结果；{@code dateTime} 为 {@code null} 时返回 {@code null}
+     * @throws IllegalArgumentException pattern 为空
+     */
     public static String format(LocalDateTime dateTime, String pattern) {
-        return dateTime == null ? null : dateTime.format(formatter(pattern));
+        DateTimeFormatter timeFormatter = formatter(pattern);
+        return dateTime == null ? null : dateTime.format(timeFormatter);
     }
 
     /**
@@ -156,37 +178,61 @@ public final class DateTimeUtils {
     /**
      * 计算截至 {@code onDate} 的周岁。
      *
+     * <p>参数为 {@code null} 时抛 {@link NullPointerException}（与 {@link #startOfDay} 等
+     * 边界方法一致），而<b>不是</b>返回 {@code null}——"无法计算"和"算出来是 0 岁"是两件不同的
+     * 事，静默返回 {@code null} 等于把前者伪装成后者，调用方稍不注意就会把 null 当 0 用。</p>
+     *
+     * @param birthDate 出生日期，不能为 {@code null}
+     * @param onDate    计算截止日期，不能为 {@code null}
+     * @return 周岁，非负
+     * @throws NullPointerException     任一参数为 {@code null}
      * @throws IllegalArgumentException 出生日期晚于计算日期
      */
-    public static Integer age(LocalDate birthDate, LocalDate onDate) {
-        if (birthDate == null || onDate == null) {
-            return null;
-        }
+    public static int age(LocalDate birthDate, LocalDate onDate) {
+        Objects.requireNonNull(birthDate, "birthDate 不能为 null");
+        Objects.requireNonNull(onDate, "onDate 不能为 null");
         if (birthDate.isAfter(onDate)) {
-            throw new IllegalArgumentException("birthDate 不能晚于 onDate");
+            throw new IllegalArgumentException(
+                    "birthDate 不能晚于 onDate：birthDate=" + birthDate + ", onDate=" + onDate);
         }
-        return (int) ChronoUnit.YEARS.between(birthDate, onDate);
+        return Math.toIntExact(ChronoUnit.YEARS.between(birthDate, onDate));
     }
 
     /**
      * 计算截至今天的周岁。
+     *
+     * @param birthDate 出生日期，不能为 {@code null}
+     * @return 周岁，非负
+     * @throws NullPointerException 出生日期为 {@code null}
      */
-    public static Integer age(LocalDate birthDate) {
+    public static int age(LocalDate birthDate) {
         return age(birthDate, LocalDate.now());
     }
 
     /**
-     * 包含首尾两天的天数；结束日期早于开始日期时返回 0。
+     * 包含首尾两天的天数。
+     *
+     * <p>闭区间的最小合法天数是 1，因此<b>结束日期早于开始日期时直接抛异常</b>，而不是静默
+     * 返回 0——0 只能意味着参数写反了，把它伪装成"零天"会让后续除法、日均费用之类的计算
+     * 悄悄产出错误结果。</p>
+     *
+     * @param start 开始日期，不能为 {@code null}
+     * @param end   结束日期，不能为 {@code null}
+     * @return 天数，至少为 1
+     * @throws NullPointerException     任一参数为 {@code null}
+     * @throws IllegalArgumentException 结束日期早于开始日期
+     * @throws ArithmeticException      天数超出 {@code int} 范围
      */
     public static int daysInclusive(LocalDate start, LocalDate end) {
         Objects.requireNonNull(start, "start 不能为 null");
         Objects.requireNonNull(end, "end 不能为 null");
         if (end.isBefore(start)) {
-            return 0;
+            throw new IllegalArgumentException(
+                    "end 不能早于 start：start=" + start + ", end=" + end);
         }
         long days = ChronoUnit.DAYS.between(start, end) + 1L;
         if (days > Integer.MAX_VALUE) {
-            throw new ArithmeticException("天数超出 int 范围");
+            throw new ArithmeticException("天数超出 int 范围：" + days);
         }
         return (int) days;
     }

@@ -10,6 +10,7 @@ import java.time.format.DateTimeParseException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DateTimeUtilsTest {
 
@@ -35,6 +36,16 @@ class DateTimeUtilsTest {
         assertThrows(DateTimeParseException.class, () -> DateTimeUtils.parseDate("2024-02-30"));
         assertThrows(DateTimeParseException.class, () -> DateTimeUtils.parseDateTime("2024-05-17"));
         assertThrows(IllegalArgumentException.class, () -> DateTimeUtils.format(SAMPLE_DATE, " "));
+    }
+
+    @Test
+    void patternIsValidatedEvenWhenValueIsNull() {
+        // 否则同一个 pattern 笔误只在日期非空时才暴露，问题会被延后到线上
+        assertThrows(IllegalArgumentException.class, () -> DateTimeUtils.format((LocalDate) null, " "));
+        assertThrows(IllegalArgumentException.class, () -> DateTimeUtils.format((LocalDateTime) null, " "));
+        // pattern 合法时，null 值仍返回 null（展示类方法的既有契约）
+        assertNull(DateTimeUtils.format((LocalDate) null, "yyyy-MM-dd"));
+        assertNull(DateTimeUtils.format((LocalDateTime) null, "yyyy-MM-dd HH:mm"));
     }
 
     @Test
@@ -76,13 +87,20 @@ class DateTimeUtilsTest {
     void ageAndDayCounting() {
         assertEquals(23, DateTimeUtils.age(LocalDate.of(2000, 2, 29), LocalDate.of(2024, 2, 28)));
         assertEquals(24, DateTimeUtils.age(LocalDate.of(2000, 2, 29), LocalDate.of(2024, 2, 29)));
-        assertNull(DateTimeUtils.age(null, LocalDate.of(2024, 1, 1)));
+        // null 不再静默返回 null：无法计算与"算出来是 0 岁"必须区分开
+        assertThrows(NullPointerException.class, () -> DateTimeUtils.age(null, LocalDate.of(2024, 1, 1)));
+        assertThrows(NullPointerException.class, () -> DateTimeUtils.age(LocalDate.of(2024, 1, 1), null));
         assertThrows(IllegalArgumentException.class,
                 () -> DateTimeUtils.age(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 1)));
 
         assertEquals(7, DateTimeUtils.daysInclusive(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 7)));
         assertEquals(1, DateTimeUtils.fullWeeks(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 7)));
         assertEquals(1, DateTimeUtils.fullWeeks(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 13)));
-        assertEquals(0, DateTimeUtils.daysInclusive(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 1)));
+        // 闭区间最小合法天数是 1：参数写反必须报错，而不是静默返回 0
+        IllegalArgumentException reversed = assertThrows(IllegalArgumentException.class,
+                () -> DateTimeUtils.daysInclusive(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 1)));
+        assertTrue(reversed.getMessage().contains("2024-01-02"), reversed.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> DateTimeUtils.fullWeeks(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 1)));
     }
 }

@@ -68,6 +68,16 @@ class FrameworkAutoConfigurationTest {
     }
 
     @Test
+    void failsFastWhenObjectMapperIsMissing() {
+        // LogSanitizer 与 ApiLogAspect 依赖 ObjectMapper，且不再用 @ConditionalOnBean 门控：
+        // 缺失时必须快速失败，而不是让日志能力无声消失
+        new WebApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(FrameworkAutoConfiguration.class))
+                .withBean(Validator.class, () -> VALIDATOR)
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
     void registersHttpClientBean() {
         // HttpClient 内部持有连接池与选择器线程，必须作为单例复用而不是每次新建
         runner.run(context -> assertThat(context).hasSingleBean(HttpClient.class));

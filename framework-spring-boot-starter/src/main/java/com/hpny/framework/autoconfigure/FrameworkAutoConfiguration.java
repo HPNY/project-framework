@@ -80,17 +80,23 @@ public class FrameworkAutoConfiguration {
         return registration;
     }
 
+    /**
+     * 日志脱敏器。{@code ObjectMapper} 是<b>必需</b>依赖，缺失时快速失败并给出清晰原因——
+     * 以前用 {@code @ConditionalOnBean} 门控，自动配置顺序一变就会连带 {@link ApiLogAspect}
+     * 一起静默不创建，日志能力无声消失且没有任何启动告警，是最难排查的故障形态之一。
+     */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnBean(ObjectMapper.class)
     public LogSanitizer logSanitizer(ObjectMapper objectMapper, FrameworkLogProperties properties) {
         FrameworkLogProperties.Api api = properties.getApi();
         return new LogSanitizer(objectMapper, api.getMaxPayloadLength(), api.getExtraSensitiveKeys());
     }
 
+    /**
+     * 访问日志切面。{@link LogSanitizer} 同样是必需依赖（不再用 {@code @ConditionalOnBean} 门控）。
+     */
     @Bean
     @ConditionalOnClass(Aspect.class)
-    @ConditionalOnBean(LogSanitizer.class)
     @ConditionalOnProperty(prefix = "framework.logging.api", name = "enabled",
             havingValue = "true", matchIfMissing = true)
     @ConditionalOnMissingBean
@@ -142,6 +148,11 @@ public class FrameworkAutoConfiguration {
         return new JwtService(properties);
     }
 
+    /**
+     * Redis 工具。这里的 {@code @ConditionalOnBean} 是<b>有意保留</b>的：Redis 对很多服务是可选依赖，
+     * 没有 {@code StringRedisTemplate} 时应当安静地不提供这个 Bean，而不是让启动失败。
+     * 这与上面日志那两个"必需依赖"的判断正好相反——区分标准是「缺了它框架还能不能正常工作」。
+     */
     @Bean
     @ConditionalOnClass(StringRedisTemplate.class)
     @ConditionalOnBean(StringRedisTemplate.class)
@@ -150,6 +161,7 @@ public class FrameworkAutoConfiguration {
         return new RedisUtils(template, objectMapper);
     }
 
+    /** 同上：没有 Redis 时不注册分布式锁切面，属于有意的可选装配。 */
     @Bean
     @ConditionalOnClass({StringRedisTemplate.class, Aspect.class})
     @ConditionalOnBean(StringRedisTemplate.class)

@@ -4,25 +4,36 @@
 
 Capabilities already shipped are listed in [README](../README.md). This file tracks what is **not done yet**.
 
-## P1 — Changes public behaviour, needs its own review
+## P1 — Completed this round
 
-### 1. Unify `DateTimeUtils` null and boundary contracts
+Both P1 items were reviewed and are now implemented.
 
-| Location | Current | Problem |
+### 1. `DateTimeUtils` contracts — now throw with specific messages
+
+| Method | Before | Now |
 | --- | --- | --- |
-| `age(null, x)` | returns `null` | `startOfDay` / `daysInclusive` in the same class throw via `Objects.requireNonNull` |
-| `daysInclusive(start, end)` with `end < start` | silently returns `0` | the smallest legal closed-interval result is 1, so 0 can only mean the arguments are swapped |
-| `format(date, pattern)` with `date == null` | skips pattern validation | whether the method throws depends on an unrelated argument |
+| `age(birthDate, onDate)` | `null` input → returns `null`; reversed → generic message | `null` → `NullPointerException` naming the argument; reversed → `IllegalArgumentException` with both dates; return type `Integer` → `int` |
+| `daysInclusive(start, end)` | `end < start` → silently returns `0` | throws `IllegalArgumentException` naming both dates |
+| `fullWeeks` | inherited the silent `0` | same exception via `daysInclusive` |
+| `format(date, pattern)` | `date == null` skipped pattern validation | pattern is validated first; a null date still returns `null` once the pattern is valid |
 
-Switching to exceptions is **breaking**: callers may rely on the `null` return. Suggested path: add explicitly named `ageOrThrow` / `daysInclusiveOrThrow`, deprecate the silent variants, and remove them in the next major.
+Deliberately kept: `parseDate` / `parseDateTime` still return `null` for blank input. That is a
+documented contract ("no value", not "bad value"), not a silent failure, and changing it would
+break every caller doing `if (parsed != null)`.
 
-### 2. Harden the `@ConditionalOnBean` chain
+**Breaking**: `age` now returns `int` and throws where it used to return `null` or a generic
+message; `daysInclusive` throws where it used to return `0`. This needs a major version bump.
 
-`LogSanitizer` depends on `@ConditionalOnBean(ObjectMapper.class)` and `ApiLogAspect` on
-`@ConditionalOnBean(LogSanitizer.class)`. Spring Boot advises against `@ConditionalOnBean` in
-auto-configuration: if the ordering ever shifts, both beans disappear **silently, with no startup warning**.
+### 2. `@ConditionalOnBean` chain — mandatory collaborators now fail fast
 
-Replace with required constructor injection (fail fast with a clear reason), or at least log explicitly.
+`LogSanitizer` no longer carries `@ConditionalOnBean(ObjectMapper.class)` and `ApiLogAspect` no
+longer carries `@ConditionalOnBean(LogSanitizer.class)`. Both take the collaborator as a required
+parameter, so a missing dependency fails the context with a clear message instead of silently
+disabling access logging.
+
+`RedisUtils` and `RequestLockAspect` keep `@ConditionalOnBean(StringRedisTemplate.class)` — that
+condition is **intentional**, because Redis is genuinely optional. The rule is now: *can the
+framework still work without it?* Yes → conditional; no → required.
 
 ## Decisions on the external review
 
@@ -148,6 +159,8 @@ Both starter additions are registered in the auto-configuration as **required** 
 | Response masking | `@Masked` + `MaskType` |
 | `BeanMapUtils` performance fix | `ClassValue` cache, 2065× → 2.7× |
 | HTTP client | `HttpUtils` / `HttpResult` / `HttpTransportException` + `framework.http.*` |
+| `DateTimeUtils` contracts | `age` returns `int` and throws on `null`/`null`-range; `daysInclusive` throws on a reversed range; `format` validates the pattern first |
+| Conditional wiring hardened | mandatory collaborators are required parameters and fail fast |
 | Stream IO, classpath resources, system info | `IOUtils` / `ResourceUtils` / `SystemUtils` |
 | Unified JSON entry point | `JsonUtils` (the injected `ObjectMapper`) |
 | Programmatic validation | `ValidationUtils` (group support) |
