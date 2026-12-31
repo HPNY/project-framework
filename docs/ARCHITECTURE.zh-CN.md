@@ -24,9 +24,9 @@ examples/demo-app（或脚本生成的新业务服务）
 ```
 
 - `framework-core` 没有 Spring 依赖，可单独作为工具库用于定时任务、批处理或其他非 Web 服务。仅 BouncyCastle（`bcprov-jdk18on`）用于 SM3，且标记为 `optional`，不会强制传递给下游。
-- `framework-spring-boot-starter` 引入 Web、Validation、AOP、Redis、JJWT，并将通用组件注册为 Bean。
+- `framework-spring-boot-starter` 以 `optional` 方式声明 Web、Validation、AOP、Redis，并始终引入 JJWT；通用组件按 classpath 条件注册为 Bean（见第 12 节依赖治理）。
 - `framework-test` 是独立的测试支持模块，使用方以 `test` scope 引入；提供 `@FrameworkRedisTest`（基于 Testcontainers 的真实 Redis，经 `@ServiceConnection` 自动连接）与 `JwtTestFactory`。Testcontainers 是普通依赖，只进入测试类路径；检测不到 Docker 时 `@FrameworkRedisTest` 自动跳过。
-- `examples/demo-app` 只依赖 Starter，不扫描框架包；它同时是新项目模板。
+- `examples/demo-app` 不扫描框架包；它同时是新项目模板，并显式声明 `spring-boot-starter-web` / `-validation` / `-aop` / `-data-redis` 四个原本由 Starter 传递的依赖。
 - 根 POM 统一管理版本；第三方版本：Spring Boot 3.5.16、JJWT 0.12.5、BouncyCastle 1.78.1。
 
 ## 3. 自动装配
@@ -51,6 +51,15 @@ examples/demo-app（或脚本生成的新业务服务）
 自动装配排在 `RedisAutoConfiguration` 和 `JacksonAutoConfiguration` 之后，确保可以复用 Boot 创建的 `StringRedisTemplate` 与 `ObjectMapper`。业务项目可以声明同类型 Bean 覆盖默认实现。
 
 > 为什么两种写法并存：`@ConditionalOnBean` **只**用于协作者确实可选的场景（Redis）。协作者必需时（日志脱敏器需要 `ObjectMapper`、校验需要 `Validator`、切面需要 `LogSanitizer`），Bean 方法把协作者作为必需参数，缺失时带清晰原因让上下文启动失败，而不是静默关闭某项能力。判断标准只有一条：*没有它框架还能正常工作吗？*
+
+**自动装配已拆分为 8 个按 classpath 条件加载的配置类**（全部登记在 `AutoConfiguration.imports`）：
+`FrameworkAutoConfiguration`（核心：`HttpClient` 默认实现、`MdcTaskDecorator`、`JsonUtils`、`JwtService`）、
+`FrameworkWebAutoConfiguration`（全局异常、CORS、TraceId 过滤器，仅 Servlet Web）、
+`FrameworkLoggingAutoConfiguration`（`LogSanitizer` 与 `ApiLogAspect`，需 Jackson + spring-web + Servlet API）、
+`FrameworkHttpLoggingAutoConfiguration`（开启 `framework.http.logging.enabled` 时的 `SanitizedHttpClient`）、
+`FrameworkValidationAutoConfiguration`（`ValidationUtils`）、`FrameworkValidationWebAutoConfiguration`（`ConstraintViolationException` 处理）、
+`FrameworkRedisAutoConfiguration`（`RedisUtils` / `CacheService`）、`FrameworkLockAutoConfiguration`（`RequestLockAspect`）。
+因此缺少 Web / Validation / AOP / Redis 依赖的非 Web 应用可以只引入 Starter 正常启动，不加载对应能力的 Bean。
 
 ## 4. 请求处理链路
 
@@ -111,7 +120,8 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 签发时强制生成/覆盖 `iss/sub/aud/iat/nbf/exp/jti`，并过滤调用方自定义声明中的保留字段。
 - 解析失败统一抛 `JwtTokenException`（HTTP 401）；过期与非法在消息上区分，但对外错误码一致。
 - `clock-skew` 默认 30 秒、最大 300 秒，缓解多节点时钟偏差。
-- **不包含**：用户登录、密码校验、角色权限、刷新令牌、吊销列表、密钥轮换（`kid`）。这些需结合 Spring Security、Redis 与会话策略实现；在需要退出即失效的场景，不能只依赖无状态 JWT。
+- 密钥轮换：签发头携带当前 `kid`（`framework.jwt.kid`，默认 `primary`）；`framework.jwt.previous-keys` 中的旧密钥只参与验签、不再签发。轮换时把旧密钥连同其 `kid` 加入 `previous-keys`、替换当前 `secret`/`kid`，旧令牌在过期前仍可用；超过令牌有效期后移除旧密钥即可。带 `kid` 的令牌严格使用对应密钥验签（未知 kid 直接判无效）；升级前不带 `kid` 的历史令牌会依次尝试当前密钥与 `previous-keys`。配置重复 kid、空 kid、非法/过短旧密钥会在启动时快速失败。
+- **不包含**：用户登录、密码校验、角色权限、刷新令牌、吊销列表。这些需结合 Spring Security、Redis 与会话策略实现；在需要退出即失效的场景，不能只依赖无状态 JWT。
 
 ## 7. 扩展方式
 
@@ -151,6 +161,7 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 示例工程用 `@SpringBootTest` + MockMvc 验证自动装配、过滤器、切面、异常处理、JWT 开关的真实组合，并捕获日志断言未出现原始密码/令牌。
 - `framework-test` 提供 `@FrameworkRedisTest`（Testcontainers 真实 Redis，无 Docker 时自动跳过）与 `JwtTestFactory`（随机密钥的测试 JWT 工厂）；`examples/demo-app` 中的用例同时作为脚手架模板的测试样例。
 - 出站 HTTP 脱敏日志用本地 `com.sun.net.httpserver.HttpServer` 与 Logback `ListAppender` 捕获日志，断言原始密码/令牌不出现，同时验证请求体原样送达服务端、响应未被修改、异步与失败路径。
+- 非 Web 启动由 `NonWebAutoConfigurationTest` 证明：用 `FilteredClassLoader` 隐藏 `org.springframework.web` / `jakarta.servlet` / `jakarta.validation` / `org.aspectj` / `org.springframework.data.redis` 后，核心自动装配上下文仍可启动。
 - 脚手架脚本通过生成 `order-service` 并运行其测试完成验证。
 
 ## 10. 脚手架中的 MapStruct 与 Lombok
@@ -170,3 +181,14 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 安全规则：只记录 `application/json`（含 `+json`）和 `application/x-www-form-urlencoded`；body 超过 `max-body-length` 整体放弃（`[body too large: >N bytes]`），不先截断再脱敏；损坏 JSON 记 `[unparseable json, length=N]`；非结构化 body 记 `[content-type=..., body not logged]`；请求/响应头默认不记录，`log-headers=true` 时 `Authorization`、`Cookie`、`Set-Cookie`、`*token*` 等敏感头替换为 `***`；出错只记异常摘要，不含 body；日志构建失败不影响调用与返回结果。
 - 配置：`framework.http.logging.enabled`（默认 false）、`log-headers`（默认 false）、`log-request-body` / `log-response-body`（默认 true）、`max-body-length`（默认 2048 字节，必须大于 0）。
 - 边界：只覆盖注入的 `HttpClient` Bean；`HttpUtils.get(url)` / `postJson(url, body)` / `postForm(url, form)` 无 client 重载内部使用 `HttpUtils.defaultClient()`，不经过包装；RestTemplate、WebClient、OkHttp 不覆盖。
+
+## 12. 依赖治理（3.1.0）
+
+- `framework-spring-boot-starter` 中 `spring-boot-starter-web`、`spring-boot-starter-validation`、`spring-boot-starter-aop`、`spring-boot-starter-data-redis` 已改为 `optional`，不再强制传递给使用方；JJWT（含运行期 `jjwt-jackson` 带来的 Jackson）与 `framework-core` 仍随 Starter 传递。
+- **影响说明**：升级到 3.1.0 后，使用下列能力的项目必须显式声明对应 starter（`examples/demo-app` 与 `scripts/templates/pom.xml.tpl` 已全部声明，生成项目开箱即用）：
+  - Web 统一响应、`GlobalExceptionHandler` / `ValidationExceptionHandler` 校验异常处理、CORS、TraceId 过滤器、`LogSanitizer` / `@ApiLog` / 出站 HTTP 脱敏日志：`spring-boot-starter-web`；
+  - `@InArray` / `@IdCardValid` / `ValidationUtils` / `ValidationExceptionHandler`：`spring-boot-starter-validation`；
+  - `@ApiLog` / `@RequestLock` 切面：`spring-boot-starter-aop`；
+  - `RedisUtils` / `CacheService` / `@RequestLock`：`spring-boot-starter-data-redis`。
+- 非 Web 应用（定时任务、批处理等）只引入 Starter 即可启动；自动装配拆分为 8 个条件配置类（第 3 节），缺少上述依赖时安静跳过 Web、日志脱敏、校验、Redis、锁等 Bean，核心的 `HttpClient`、`MdcTaskDecorator`、`JsonUtils` 仍可用（Jackson 由 `jjwt-jackson` 传递）。`FrameworkAutoConfigurationTest` 与 `NonWebAutoConfigurationTest` 覆盖了条件装配与非 Web 启动。
+- 这是**依赖层面的兼容性变化**（源码 API 不变，但升级方需补声明自己实际使用的 starter），发布 3.1.0 时应在发布说明中列为迁移项。

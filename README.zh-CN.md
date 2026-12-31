@@ -85,6 +85,15 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/echo" `
 # 3) 统一业务异常、参数校验、分页与 404
 Invoke-RestMethod "http://localhost:8080/api/demo/business-error"
 Invoke-RestMethod "http://localhost:8080/api/demo/page?pageNumber=1&pageSize=2"
+
+# 4) RedisUtils 与 @RequestLock（需本机 Redis 可用）
+Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/redis?key=greeting&value=hello"
+Invoke-RestMethod "http://localhost:8080/api/demo/redis?key=greeting"
+Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/lock?orderId=order-1"
+
+# 5) JwtService（仅当 framework.jwt.enabled=true 且配置了合法 secret 时端点才存在）
+$token = (Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/jwt/token?subject=alice").result.token
+Invoke-RestMethod "http://localhost:8080/api/demo/jwt/verify?token=$token"
 ```
 
 预期响应结构：
@@ -128,7 +137,7 @@ cd ..\order-service
 
 脚本会：
 
-1. 以 `examples/demo-app` 为模板生成独立 POM（依赖 `framework-spring-boot-starter`，测试依赖 `framework-test`，并预置 MapStruct 1.6.3 与 Lombok）。
+1. 以 `examples/demo-app` 为模板生成独立 POM（依赖 `framework-spring-boot-starter`，测试依赖 `framework-test`，并预置 MapStruct 1.6.3 与 Lombok）。由于 starter 的 Web / Validation / AOP / Redis 依赖已改为 `optional`，模板显式声明 `spring-boot-starter-web`、`-validation`、`-aop`、`-data-redis` 四个 starter。
 2. 重写包路径、启动类名、应用名；例如 `DemoApplication` 会变为 `OrderServiceApplication`。
 3. 复制示例接口、测试和推荐的 `logback-spring.xml`。
 4. 生成后可直接构建与运行测试；把示例接口与测试删除即可得到干净业务工程。
@@ -143,12 +152,17 @@ cd ..\order-service
 
 | 工具类 | 主要能力 | 要点与约定 |
 | --- | --- | --- |
-| `BigDecimalUtils` | `add/sub/mul/div/round` 的 `double` 与 `BigDecimal` 重载、百分比、解析 | 统一用 `BigDecimal.valueOf` 转换 double，避免二进制浮点误差；除零与负数精度显式报错；只提供通用数值运算 |
+| `BigDecimalUtils` | `add/sub/mul/div/round` 的 `double` 与 `BigDecimal` 重载、百分比、解析；`format`（千分位/科学计数法开关）、`formatPercent`、带分组的 `percentText` | 统一用 `BigDecimal.valueOf` 转换 double，避免二进制浮点误差；除零与负数精度显式报错；格式化固定 `Locale.ROOT` 的 `.` / `,`，HALF_UP，科学计数法按有效数字取整 |
+| `BooleanUtils` | 宽容布尔解析：`true/1/y/yes/on/t` 与 `false/0/n/no/off/f`，忽略大小写与 Unicode 空白 | `parse` 对空白返回 null、未知文本抛 `IllegalArgumentException`；`parseBoolean(value, defaultValue)` 对空白/未知返回默认值 |
 | `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析，非法日期（如 `2024-02-30`）抛 `DateTimeParseException` 而不是静默纠正；空白输入返回 `null`；`age` 返回 `int` 并在 null / 倒序时抛异常，`daysInclusive` 倒序时抛异常（而不是静默返回 `0`），`format` 即使日期为 null 也会先校验 pattern |
 | `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；空白处理感知 Unicode（全角空格 U+3000 与不换行空格 U+00A0 一并去除）并统一大写；支持 81/82/83 港澳台居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常 |
 | `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
 | `BeanMapUtils` | Bean ↔ `Map<String,Object>` 互转 | 基于 JDK 自带 `Introspector`，遵守 JavaBeans 语义（只处理可读属性，不碰静态/transient/计算属性）；`beanToMap(bean, true)` 可保留 null；`mapToBean` 支持数字与 `String` 互转，**类型不兼容时抛异常而不是静默丢数据** |
-| `FileUtils` | 字节/文本文件读写、Base64 编解码、可读大小 | 基于 `Files` 与 `java.util.Base64`，**不用** `sun.misc.BASE64Encoder`（JDK 9 起已移除，JDK 17 无法编译）；写入时自动创建父目录 |
+| `AnnotatedFieldUtils` | 按字段注解收集「路径 → 值」，支持嵌套 Bean、集合、Map、数组与继承字段 | 路径形如 `customer.email` / `items[0].price` / `map[key]`；按对象身份去重防循环引用（共享引用只展开一次），null 字段保留，深度上限 32，JDK 类型不反射展开 |
+| `BeanDiffUtils` | 深度属性比较，返回 `Difference(path, before, after)` 列表 | 路径以 `$` 开头；支持 Bean / List / Set / Map / 数组；类型不匹配与 null/非 null 作为差异返回而不是抛异常；循环引用按对象对去重；集合报告 `.size`、数组报告 `.length` |
+| `FileUtils` | 字节/文本文件读写、Base64 编解码、可读大小、流式 `copy(Path/OutputStream/InputStream)` 与 `forEachLine` | 基于 `Files` 与 `java.util.Base64`，**不用** `sun.misc.BASE64Encoder`；写入时自动创建父目录；大文件走流式路径，不把整个文件载入内存 |
+| `CsvUtils` | UTF-8 CSV 读写（`write` / `read`，支持流式逐行读取） | 记录分隔符 CRLF；含逗号、双引号、CR/LF 的字段加引号，内部双引号写成 `""`；支持多行字段、LF/CR、UTF-8 BOM；引号未闭合抛 `IOException`；空行与单字段空串可区分 |
+| `ZipUtils` | 目录 zip 压缩与解包（`zipDirectory` / `unzip`） | 流式复制不整包载入内存；解包拒绝绝对路径与任何解析后落在目标目录之外的条目（Zip Slip 防护） |
 | `RandomStringUtils` | 安全随机串：`alphanumeric` / `numeric` / `letters` | 用 `SecureRandom` 而非 `java.util.Random`（后者可预测，用于验证码或令牌等同于没有随机性）；javadoc 明确说明不要用它生成密钥 |
 | `IOUtils` | 流拷贝（可带字节上限）、`readBytes`（可设上限）、`readText`、`closeQuietly` | 工具**从不关闭**传入的流——归属始终是调用方；限长读取是防 OOM 护栏，超限立即失败并在消息里带上上限值 |
 | `ResourceUtils` | 读 classpath 资源：`readBytes` / `readText` / `exists` / `toUri` / `openStream` | 查找顺序为上下文 ClassLoader → 自身 ClassLoader → 系统 ClassLoader，普通应用、Spring Boot fat jar 与嵌套加载器下都能找到；容忍前导斜杠 |
@@ -157,6 +171,7 @@ cd ..\order-service
 | `HttpResult` / `HttpTransportException` | 响应记录（`statusCode`、`body`、`headers`、`isSuccess()`、`header()`）与传输层异常 | `body` 仅文本（二进制响应请直接用 `HttpClient`）；`body` 为 null 时归一为 `""` |
 | `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | P2 预留：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
 | `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较，均同时提供 `String` 与 `byte[]` 重载 | 固定 UTF-8；不提供 MD5；`byte[]` 重载可对二进制直接摘要，无需绕经字符串（绕经会在非法 UTF-8 上被静默替换成 U+FFFD）；null 入参统一抛 `NullPointerException`；SM3 仅作为摘要原语，不当作带密钥签名 |
+| `RequestSignUtils` | 请求签名流程：`canonicalString` / `sign` / `verify` | 规范串 = 大写方法、路径、按参数名自然序排序并 URL 编码的 `k=v&...`、timestamp、nonce，以 \n 分隔；HMAC-SHA256 小写十六进制；验签常量时间比较；方法/路径/时间戳/nonce/参数名不允许换行 |
 | `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 每次加密使用随机 12 字节 IV 并带 128 位认证标签；密钥完全由调用方管理，框架不提供任何默认密钥 |
 
 证件工具的范围边界：**只覆盖"结构化证件"**——即带校验位、且内嵌出生日期与性别位的证件（居民身份证、港澳台居民居住证）。护照、通行证等不透明字符串不在 `IdCardUtils` 范围内，否则调用方会误以为拿到了一个"已校验"的结果。真实性最终必须由第三方实名核验接口保证。
@@ -166,15 +181,16 @@ cd ..\order-service
 | 包 | 组件 | 说明 |
 | --- | --- | --- |
 | `web` | `ApiResponse<T>` | `code / message / result` 统一响应 |
-| `web` | `ErrorCode`、`CommonErrorCode`、`BusinessException` | 业务错误码契约与异常；业务可自定义枚举实现 `ErrorCode` |
-| `web` | `GlobalExceptionHandler` | 统一处理业务异常、Bean Validation、类型/参数错误、内容协商 406、上传超限 413、异步超时 503、404/405/415、未知异常；不向客户端泄漏堆栈 |
+| `web` | `ErrorCode`、`CommonErrorCode`、`BusinessException` | 业务错误码契约与异常；`ErrorCode.fromCode(enumType, code)` 返回 `Optional`（未知/ null 为空），`requireFromCode` 未知时抛 `IllegalArgumentException` |
+| `web` | `GlobalExceptionHandler`、`ValidationExceptionHandler` | 统一处理业务异常、Bean Validation、类型/参数错误、内容协商 406、上传超限 413、异步超时 503、404/405/415、未知异常；不向客户端泄漏堆栈；`ConstraintViolationException` 由独立的 `ValidationExceptionHandler` 处理（缺少 validation 依赖时不加载） |
 | `web` | `PageQuery`、`PageResult<T>`、`PageUtils` | 1 起始页码；单页 1–200；支持排序字段白名单；与 Spring Data `Page/Pageable` 互转 |
-| `logging` | `@ApiLog`、`ApiLogAspect` | 显式标记需要访问日志的类/方法；记录目标、HTTP 方法、URI、耗时、脱敏参数、脱敏结果 |
-| `logging` | `LogSanitizer` | 按字段名脱敏密码、令牌、密钥、身份证、手机号、银行卡等；截断超长内容；文件/流只记录类型或长度 |
+| `logging` | `@ApiLog`、`ApiLogAspect` | 显式标记需要访问日志的类/方法；记录目标、HTTP 方法、URI、耗时、脱敏参数、脱敏结果；`@ApiLog(level = ApiLog.Level.DEBUG)` 可按接口配置成功路径级别（TRACE/DEBUG/INFO/WARN），级别未开启时跳过脱敏序列化 |
+| `logging` | `LogSanitizer` | 按字段名脱敏密码、令牌、密钥、身份证、手机号、银行卡等；单次序列化流式脱敏（`SanitizingJsonGenerator`），最终字符串按 `max-payload-length` 截断；`sanitizeJson` / `sanitizeForm` / `sanitizeQuery` 供 HTTP 日志复用；文件/流只记录类型或长度 |
 | `logging` | `TraceIdFilter` | 生成/透传安全的 `X-Request-Id`，写入 MDC 与响应头，请求结束恢复 MDC |
-| `security` | `JwtService`、`JwtProperties`、`JwtTokenException` | 配置注入的 HS256 JWT 签发/校验；强制校验签发者、受众、算法、过期与必备声明 |
+| `logging` | `MdcTaskDecorator` | 跨线程池透传 MDC（`traceId` 等）并恢复工作线程原有上下文；自动注册为 Bean，Spring Boot 自动应用到默认任务执行器，`@Async` 日志保留 traceId |
+| `security` | `JwtService`、`JwtProperties`、`JwtTokenException` | 配置注入的 HS256 JWT 签发/校验；强制校验签发者、受众、算法、过期与必备声明；令牌头携带 `kid`（`framework.jwt.kid`，默认 `primary`），`previous-keys` 支持平滑密钥轮换（旧密钥只验签不签发，兼容无 `kid` 的历史令牌） |
 | `cache` | `CacheService`、`RedisCacheService` | 业务对象缓存契约（JSON 对象）：`get` / `put` / `evict` / `getOrLoad`；`getOrLoad` 在进程内保证并发只加载一次；自动装配为可选，`RedisUtils` 继续保留给底层命令 |
-| `redis` | `RedisUtils` | 精简后的 Redis 常用操作封装与 Jackson JSON 对象读写 |
+| `redis` | `RedisUtils` | 精简后的 Redis 常用操作封装与 Jackson JSON 对象读写；`hGet` 返回 `String`、`hGetAll` 返回 `Map<String,String>`；`getObject` / `getList` 的 `deleteOnFailure` 重载在反序列化失败时删除坏 key 并返回 null（默认行为仍抛异常） |
 | `lock` | `@RequestLock`、`@RequestKeyParam`、`RequestLockAspect` | Redis SET NX 原子加锁 + Lua 比对锁值释放；参数/嵌套字段生成 key |
 | `validation` | `@InArray` | 限定取值必须落在给定集合；`ignoreCase` 与 `allowBlank` 可配，`allowBlank=false` 时 null 与空白都会被拒绝 |
 | `validation` | `@IdCardValid` | 声明式证件号校验，委托给 `IdCardUtils`，规则不会两处漂移 |
@@ -182,6 +198,8 @@ cd ..\order-service
 | `json` | `JsonUtils` | JSON 统一入口；注入容器里**唯一**的 `ObjectMapper`，因此与 `RedisUtils` 完全一致，不会退化成另一套日期/空值/未知字段策略 |
 | `http` | `FrameworkHttpProperties`、`HttpClient` Bean、`SanitizedHttpClient` | 由 `framework.http.*` 配置的共享连接池客户端。配置里只放**客户端层面**的项（`connect-timeout`、`follow-redirects`）——请求超时与重试次数留在调用处，因为"配了却不生效"比不配更糟。开启 `framework.http.logging.enabled=true` 时，`HttpClient` Bean 会被 `SanitizedHttpClient` 装饰，记录脱敏后的出站请求/响应日志 |
 | `jackson` | `@Masked` + `MaskType` | 在 **API 响应**中脱敏字段（`ALL` / `MOBILE` / `ID_CARD`）；不修改原对象的值，同一实体仍可用于持久化 |
+
+> **依赖治理（3.1.0）**：`spring-boot-starter-web`、`spring-boot-starter-validation`、`spring-boot-starter-aop`、`spring-boot-starter-data-redis` 在 starter 中已改为 `optional`，不再强制传递给使用方。使用 Web 统一响应/全局异常/CORS/TraceId/日志脱敏、`@InArray`/`@IdCardValid`/`ValidationUtils`、`@ApiLog`/`@RequestLock`、`RedisUtils`/`CacheService` 的项目需按需显式声明对应 starter（`examples/demo-app` 与脚手架模板已全部声明）。非 Web 应用只需 starter 即可启动，自动装配按 classpath 条件安静降级。详见 [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md) 第 12 节。
 
 ### 4.3 framework-test
 
@@ -446,6 +464,8 @@ framework:
   jwt:
     enabled: false                           # 默认关闭
     # secret: ${FRAMEWORK_JWT_SECRET}       # 启用时必填：Base64、解码后至少 32 字节
+    kid: primary                             # 当前签发密钥标识，写入 JWT 头 kid
+    previous-keys: []                        # 轮换期间旧密钥：[{kid: old, secret: ...}]，仅验签
     issuer: project-framework
     audience: web
     expiration: 12h
@@ -463,7 +483,7 @@ framework:
 
 补充说明：
 
-- CORS 默认不注册；启用时必须提供明确的 `allowed-origin-patterns`。当 `allow-credentials=true` 时，禁止使用 `*`，否则启动报错。
+- CORS 默认不注册；启用时必须提供明确的 `allowed-origin-patterns`。当 `allow-credentials=true` 时，禁止任何包含 `*` 的来源模式（`*`、`https://*.example.com` 等），否则启动报错。
 - `framework.logging.api.enabled=false` 时不注册访问日志切面；`framework.logging.trace-id.enabled=false` 时不注册追踪过滤器。
 - 参数、结果长度超过 `max-payload-length` 时截断并追加截断标记。
 - `framework.http.logging.enabled=true` 时 `HttpClient` Bean 是 `SanitizedHttpClient` 装饰器；业务自定义的 `HttpClient` Bean 仍优先生效（可用 `SanitizedHttpClient` 自行包装）。
@@ -480,10 +500,10 @@ framework:
 .\mvnw.cmd test
 ```
 
-- `framework-core`：111 个测试（数值精度、严格日期、Unicode 空白处理、身份证与港澳台居住证校验、脱敏基元与边界、护照格式、标准摘要向量与二进制重载、AES-GCM 篡改检测、Bean↔Map 互转、文件读写、安全随机串、流 IO 与长度护栏、classpath 资源、运行时/系统信息、针对真实本地服务的 HTTP 调用）。
-- `framework-spring-boot-starter`：112 个测试（分页、统一异常含 406/413/503、自动装配条件、日志脱敏覆盖、响应脱敏、`@InArray`/`@IdCardValid` 约束、带分组的编程式校验、统一 JSON、共享 HTTP 客户端 Bean 及其覆盖、出站 HTTP 脱敏日志（JSON/form/query/header、大 body、坏 JSON、非结构化 body、异步、异常、开关）、TraceId、JWT 签发校验与篡改检测、缓存抽象（TTL、并发只加载一次、坏 JSON 自愈）、Redis、CORS、防重提交锁与锁 key 生成等）。
+- `framework-core`：146 个测试（数值精度与格式化、宽容布尔解析、严格日期、Unicode 空白、证件校验、脱敏基元、摘要与 AES-GCM、Bean↔Map、字段注解扫描与深度比较、循环引用、文件流式 IO、CSV 引号/逗号/CRLF round-trip、zip 与 Zip Slip、请求签名往返、安全随机串、classpath 资源、系统信息、HTTP 调用等）。
+- `framework-spring-boot-starter`：134 个测试（分页、统一异常含 406/413/503、自动装配条件与非 Web 启动、日志脱敏、@ApiLog 级别、MDC 跨线程、JWT kid 与轮换、请求签名、缓存抽象、Redis 返回类型与失败即删除、CORS 通配符拦截、出站 HTTP 脱敏日志、验证约束等）。
 - `framework-test`：6 个测试（JWT 测试工厂的随机密钥、签发与跨实例拒绝校验；`@FrameworkRedisTest` 的注解组合与容器 Bean 注册）。
-- `examples/demo-app`：11 个测试（其中 `@FrameworkRedisTest` 的 2 个需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实 Spring Boot 上下文、自动装配、MockMvc 接口、脱敏日志捕获、JWT 开启场景、`JwtTestFactory` 示例与 Lombok + MapStruct 映射）。
+- `examples/demo-app`：15 个测试（其中 4 个基于 `@FrameworkRedisTest` 的 Redis 测试需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实上下文、MockMvc 接口、Redis/JWT 演示端点、脱敏日志、JWT 轮换场景、异步 traceId、`JwtTestFactory`、Lombok + MapStruct）。
 - 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
 
 ## 8. 许可证

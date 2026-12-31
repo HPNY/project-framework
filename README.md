@@ -85,6 +85,15 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/echo" `
 # 3) Unified business exception, validation, pagination, 404
 Invoke-RestMethod "http://localhost:8080/api/demo/business-error"
 Invoke-RestMethod "http://localhost:8080/api/demo/page?pageNumber=1&pageSize=2"
+
+# 4) RedisUtils and @RequestLock (a reachable Redis is required)
+Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/redis?key=greeting&value=hello"
+Invoke-RestMethod "http://localhost:8080/api/demo/redis?key=greeting"
+Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/lock?orderId=order-1"
+
+# 5) JwtService (endpoints exist only when framework.jwt.enabled=true and a valid secret is configured)
+$token = (Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/jwt/token?subject=alice").result.token
+Invoke-RestMethod "http://localhost:8080/api/demo/jwt/verify?token=$token"
 ```
 
 Expected response shape:
@@ -128,7 +137,7 @@ cd ..\order-service
 
 The script:
 
-1. Generates a standalone POM from `examples/demo-app` (depending on `framework-spring-boot-starter`, `framework-test` in test scope, and pre-configured with MapStruct 1.6.3 and Lombok).
+1. Generates a standalone POM from `examples/demo-app` (depending on `framework-spring-boot-starter`, `framework-test` in test scope, and pre-configured with MapStruct 1.6.3 and Lombok). Because the starter's Web / Validation / AOP / Redis dependencies are `optional`, the template declares `spring-boot-starter-web`, `-validation`, `-aop` and `-data-redis` explicitly.
 2. Rewrites the package path, main class name and application name — `DemoApplication` becomes `OrderServiceApplication`.
 3. Copies the example endpoints, tests and the recommended `logback-spring.xml`.
 4. Produces a project that builds and tests out of the box; delete the example endpoints and tests to get a clean service.
@@ -143,12 +152,17 @@ Generated projects come with **MapStruct 1.6.3 + Lombok** pre-configured: `@Mapp
 
 | Utility | What it does | Notes and contracts |
 | --- | --- | --- |
-| `BigDecimalUtils` | `add/sub/mul/div/round` with both `double` and `BigDecimal` overloads, percentages, parsing | Converts `double` via `BigDecimal.valueOf` to avoid binary floating-point error; division by zero and negative scale fail fast; generic arithmetic only |
+| `BigDecimalUtils` | `add/sub/mul/div/round` with both `double` and `BigDecimal` overloads, percentages, parsing; `format` (grouping / scientific switch), `formatPercent`, grouped `percentText` | Converts `double` via `BigDecimal.valueOf` to avoid binary floating-point error; division by zero and negative scale fail fast; formatting uses `Locale.ROOT` (`.` / `,`), HALF_UP, scientific notation rounds significant digits |
+| `BooleanUtils` | Lenient boolean parsing: `true/1/y/yes/on/t` and `false/0/n/no/off/f`, case-insensitive and Unicode-whitespace tolerant | `parse` returns null for blank and throws `IllegalArgumentException` for unknown text; `parseBoolean(value, defaultValue)` falls back to the default |
 | `DateTimeUtils` | Parsing/formatting, day/week/month/quarter/half-year boundaries, age, days and full weeks | Strict parsing — an invalid date such as `2024-02-30` throws `DateTimeParseException` instead of being silently corrected; blank input returns `null`; `age` returns `int` and throws on `null` or a reversed range, `daysInclusive` throws when `end < start` (instead of silently returning `0`), and `format` validates the pattern even when the date is `null` |
 | `IdCardUtils` | Chinese resident ID and HK/Macau/Taiwan residence permits: 15/18-digit validation, birth date, gender, age, 15→18 conversion, masking | Strict date validation; Unicode-aware trimming (ideographic space U+3000 and NBSP U+00A0 are stripped too) plus upper-casing; supports the 81/82/83 permit prefixes (same structure and algorithm as the resident ID, so no extra branch); `mask` accepts only valid numbers and throws otherwise |
 | `MaskingUtils` | Generic keep-head/tail masking (`maskHeadTail`) | The primitive extracted from `IdCardUtils.mask` and reused by every document utility; guarantees a non-empty input is never returned unchanged, and masks the whole value when head+tail would cover it |
 | `BeanMapUtils` | Bean ↔ `Map<String,Object>` conversion | Built on the JDK `Introspector`, so it follows JavaBeans semantics (readable properties only — no static, transient or computed fields); `beanToMap(bean, true)` keeps nulls; `mapToBean` coerces between numbers and `String` and **throws on incompatible types instead of silently dropping data** |
-| `FileUtils` | Byte/text file IO, Base64 codec, human-readable size | Built on `Files` and `java.util.Base64` — **not** `sun.misc.BASE64Encoder`, which was removed in JDK 9 and will not compile on 17; writes create parent directories automatically |
+| `AnnotatedFieldUtils` | Collect `path → value` for fields carrying a given annotation, across nested beans, collections, maps, arrays and superclass fields | Paths look like `customer.email` / `items[0].price` / `map[key]`; identity-based visited set handles cycles and shared references once; null annotated fields are kept; depth cap 32; JDK types are not reflected into |
+| `BeanDiffUtils` | Deep property comparison returning `Difference(path, before, after)` items | Paths start with `$`; supports beans / lists / sets / maps / arrays; type mismatches and null vs non-null are reported as differences rather than thrown; cycles are deduplicated by object pair; collections report `.size`, arrays `.length` |
+| `FileUtils` | Byte/text file IO, Base64 codec, human-readable size, streaming `copy(Path/OutputStream/InputStream)` and `forEachLine` | Built on `Files` and `java.util.Base64` — **not** `sun.misc.BASE64Encoder`; writes create parent directories automatically; large files take the streaming path and are never fully loaded |
+| `CsvUtils` | UTF-8 CSV read/write (`write` / `read`, plus streaming row consumption) | CRLF record separator; fields containing commas, double quotes, CR or LF are quoted and inner quotes doubled; supports multi-line fields, LF/CR, UTF-8 BOM; unclosed quotes throw `IOException`; empty rows and single empty fields are distinguishable |
+| `ZipUtils` | Directory zip / unzip (`zipDirectory` / `unzip`) | Streaming copy, never loads the whole archive; unzip rejects absolute paths and any entry that normalizes outside the target directory (Zip Slip protection) |
 | `RandomStringUtils` | Secure random strings: `alphanumeric` / `numeric` / `letters` | Uses `SecureRandom`, not `java.util.Random` (predictable, so useless for verification codes or tokens); documented as **not** a key generator |
 | `IOUtils` | Stream copy (with or without a byte limit), `readBytes` (with or without a cap), `readText`, `closeQuietly` | Streams are **never closed by the utilities** — the caller owns them; the length-limited read is an anti-OOM guard that fails fast with the limit in the message |
 | `ResourceUtils` | Read classpath resources: `readBytes` / `readText` / `exists` / `toUri` / `openStream` | Resolution order is context ClassLoader → own ClassLoader → system, so it works in plain apps, Spring Boot fat jars and nested loaders alike; leading slashes are accepted |
@@ -157,6 +171,7 @@ Generated projects come with **MapStruct 1.6.3 + Lombok** pre-configured: `@Mapp
 | `HttpResult` / `HttpTransportException` | Response record (`statusCode`, `body`, `headers`, `isSuccess()`, `header()`) and the transport-level exception | `body` is text only (binary responses: use `HttpClient` directly); a null body is normalised to `""` |
 | `PassportUtils` | Passport number format check and masking (`isValid`/`normalize`/`mask`) | P2 placeholder: a passport number has no check digit and embeds no birth date or gender, so this **can only check format and character set, never authenticity**; delete the class if you do not need it |
 | `HashUtils` | SHA-256, SHA-512, HMAC-SHA256, SM3 and constant-time comparison, each with `String` and `byte[]` overloads | Fixed UTF-8; no MD5; `byte[]` overloads digest binary data directly instead of round-tripping through a String (which silently replaces invalid UTF-8 with U+FFFD); null arguments always throw `NullPointerException`; SM3 is a digest primitive, not a keyed signature |
+| `RequestSignUtils` | Request signing flow: `canonicalString` / `sign` / `verify` | Canonical string = upper-case method, path, natural-sorted URL-encoded `k=v&...`, timestamp, nonce separated by \n; lower-case hex HMAC-SHA256; constant-time verification; CR/LF rejected in method/path/timestamp/nonce/param names |
 | `AesGcmUtils` | AES-128/192/256-GCM, Base64 helpers, random key generation | A fresh random 12-byte IV and a 128-bit auth tag per encryption; the key is managed entirely by the caller and the framework ships no default key |
 
 Document-utility boundary: **only "structured" documents are covered** — those that carry a check digit and embed a birth date and a gender digit (resident ID, residence permits). Opaque strings such as passports or travel permits are deliberately out of `IdCardUtils`, otherwise callers would mistake a format check for a validated identity. Authenticity must ultimately come from a third-party identity-verification service.
@@ -166,15 +181,16 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | Package | Component | Description |
 | --- | --- | --- |
 | `web` | `ApiResponse<T>` | Unified `code / message / result` envelope |
-| `web` | `ErrorCode`, `CommonErrorCode`, `BusinessException` | Error-code contract and exception; business code can define its own enum implementing `ErrorCode` |
-| `web` | `GlobalExceptionHandler` | Handles business exceptions, Bean Validation, type/parameter errors, content negotiation (406), upload size (413), async timeout (503), 404/405/415 and unknown exceptions; never leaks a stack trace to the client |
+| `web` | `ErrorCode`, `CommonErrorCode`, `BusinessException` | Error-code contract and exception; `ErrorCode.fromCode(enumType, code)` returns `Optional` (empty for unknown/null), `requireFromCode` throws `IllegalArgumentException` for unknown codes |
+| `web` | `GlobalExceptionHandler`, `ValidationExceptionHandler` | Handles business exceptions, Bean Validation, type/parameter errors, content negotiation (406), upload size (413), async timeout (503), 404/405/415 and unknown exceptions; never leaks a stack trace to the client; `ConstraintViolationException` is handled by the separate `ValidationExceptionHandler` (not loaded without validation) |
 | `web` | `PageQuery`, `PageResult<T>`, `PageUtils` | 1-based page numbers; 1–200 per page; whitelisted sort columns; converts to/from Spring Data `Page`/`Pageable` |
-| `logging` | `@ApiLog`, `ApiLogAspect` | Opt-in access logging on a class or method; records target, HTTP method, URI, elapsed time, masked arguments and result |
-| `logging` | `LogSanitizer` | Masks passwords, tokens, secrets, ID cards, phone numbers, bank cards by field name; truncates long payloads; files and streams are recorded as type or length only |
+| `logging` | `@ApiLog`, `ApiLogAspect` | Opt-in access logging on a class or method; records target, HTTP method, URI, elapsed time, masked arguments and result; `@ApiLog(level = ApiLog.Level.DEBUG)` configures the success-path level per endpoint (TRACE/DEBUG/INFO/WARN) and skips sanitization when that level is disabled |
+| `logging` | `LogSanitizer` | Masks passwords, tokens, secrets, ID cards, phone numbers, bank cards by field name; single-pass streaming masking (`SanitizingJsonGenerator`) with final string truncated to `max-payload-length`; `sanitizeJson` / `sanitizeForm` / `sanitizeQuery` feed HTTP logging; files and streams are recorded as type or length only |
 | `logging` | `TraceIdFilter` | Generates or passes through a safe `X-Request-Id`, writes it to MDC and the response header, and restores MDC afterwards |
-| `security` | `JwtService`, `JwtProperties`, `JwtTokenException` | Config-injected HS256 JWT issuing and validation; enforces issuer, audience, algorithm, expiry and required claims |
+| `logging` | `MdcTaskDecorator` | Propagates MDC (`traceId` etc.) across thread pools and restores the worker's previous context; registered as a bean, auto-applied to Spring Boot's default task executor so `@Async` logs keep the traceId |
+| `security` | `JwtService`, `JwtProperties`, `JwtTokenException` | Config-injected HS256 JWT issuing and validation; enforces issuer, audience, algorithm, expiry and required claims; tokens carry `kid` (`framework.jwt.kid`, default `primary`), `previous-keys` enables smooth key rotation (old keys verify only, legacy tokens without `kid` still accepted) |
 | `cache` | `CacheService`, `RedisCacheService` | Business object cache contract over JSON: `get` / `put` / `evict` / `getOrLoad`; `getOrLoad` loads once per key under in-process concurrency; optional auto-configuration, with `RedisUtils` kept for low-level commands |
-| `redis` | `RedisUtils` | Trimmed Redis operations plus Jackson-backed JSON object read/write |
+| `redis` | `RedisUtils` | Trimmed Redis operations plus Jackson-backed JSON object read/write; `hGet` returns `String`, `hGetAll` returns `Map<String,String>`; `getObject` / `getList` overloads with `deleteOnFailure` delete a corrupt key and return null (default still throws) |
 | `lock` | `@RequestLock`, `@RequestKeyParam`, `RequestLockAspect` | Redis `SET NX` locking with Lua compare-and-delete release; lock keys are derived from annotated parameters or nested fields |
 | `validation` | `@InArray` | Restricts a value to a fixed set; `ignoreCase` and `allowBlank` are configurable, and `allowBlank=false` rejects `null` and blanks too |
 | `validation` | `@IdCardValid` | Declarative ID/residence-permit validation; delegates to `IdCardUtils`, so the rules never drift apart |
@@ -182,6 +198,8 @@ Document-utility boundary: **only "structured" documents are covered** — those
 | `json` | `JsonUtils` | Single entry point for JSON; injects the container's **one** `ObjectMapper`, so it is byte-for-byte consistent with `RedisUtils` and cannot drift into a different date/null/unknown-field policy |
 | `http` | `FrameworkHttpProperties`, `HttpClient` bean, `SanitizedHttpClient` | A shared, pooled client configured by `framework.http.*`. Only client-level settings live in config (`connect-timeout`, `follow-redirects`) — per-request timeout and retry count stay at the call site, because a setting in config that never takes effect is worse than no setting. With `framework.http.logging.enabled=true`, the `HttpClient` bean is decorated by `SanitizedHttpClient`, which logs sanitized outbound request/response exchanges |
 | `jackson` | `@Masked` + `MaskType` | Masks a field **in the API response** (`ALL` / `MOBILE` / `ID_CARD`); the value is never mutated, so the same entity can still be persisted |
+
+> **Dependency governance (3.1.0)**: `spring-boot-starter-web`, `spring-boot-starter-validation`, `spring-boot-starter-aop` and `spring-boot-starter-data-redis` are now `optional` in the starter and are no longer forced on consumers. Projects using unified response/global exceptions/CORS/TraceId/log masking, `@InArray`/`@IdCardValid`/`ValidationUtils`, `@ApiLog`/`@RequestLock`, or `RedisUtils`/`CacheService` declare the matching starter explicitly (`examples/demo-app` and the scaffold template declare all four). A non-web app needs only the starter; auto-configuration degrades quietly by classpath condition. See section 12 of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### 4.3 framework-test
 
@@ -449,6 +467,8 @@ framework:
   jwt:
     enabled: false                           # off by default
     # secret: ${FRAMEWORK_JWT_SECRET}       # required when enabled: Base64, >= 32 bytes after decoding
+    kid: primary                             # current signing key id, written to the JWT header
+    previous-keys: []                        # rotation grace: [{kid: old, secret: ...}], verify only
     issuer: project-framework
     audience: web
     expiration: 12h
@@ -466,7 +486,7 @@ framework:
 
 Notes:
 
-- CORS is not registered by default; when enabled you must set `allowed-origin-patterns`, and `*` is rejected when `allow-credentials=true` (startup fails).
+- CORS is not registered by default; when enabled you must set `allowed-origin-patterns`, and any pattern containing `*` (`*`, `https://*.example.com`, ...) is rejected when `allow-credentials=true` (startup fails).
 - `framework.logging.api.enabled=false` skips registering the access-log aspect; `framework.logging.trace-id.enabled=false` skips the tracing filter.
 - Arguments and results longer than `max-payload-length` are truncated with a marker appended.
 - With `framework.http.logging.enabled=true`, the `HttpClient` bean is a `SanitizedHttpClient` decorator; a user-defined `HttpClient` bean still wins (wrap it with `SanitizedHttpClient` yourself).
@@ -483,10 +503,10 @@ For remaining improvements and their priority, see [docs/ROADMAP.md](docs/ROADMA
 ./mvnw test
 ```
 
-- `framework-core`: 111 tests (numeric precision, strict dates, Unicode whitespace handling, resident ID and residence-permit validation, masking primitive and boundaries, passport format, standard digest vectors plus binary overloads, AES-GCM tamper detection, bean↔map conversion, file IO, secure random strings, stream IO and length guards, classpath resources, runtime/system info, HTTP calls against a real local server).
-- `framework-spring-boot-starter`: 112 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals, log masking coverage, response masking, `@InArray`/`@IdCardValid` constraints, programmatic validation with groups, unified JSON, shared HTTP client bean and its override, sanitized outbound HTTP logging (JSON/form/query/header, oversized bodies, malformed JSON, non-structured bodies, async, failures, toggles), TraceId, JWT issuing/validation and tamper detection, cache abstraction (TTL, load-once under concurrency, corrupt-JSON self-healing), Redis, CORS, distributed lock and lock-key generation).
+- `framework-core`: 146 tests (numeric precision and formatting, lenient boolean parsing, strict dates, Unicode whitespace, ID validation, masking primitive, digests and AES-GCM, bean↔map, annotated-field scanning and deep diff, cycles, streaming file IO, CSV quote/comma/CRLF round-trip, zip and Zip Slip, request-signing round-trip, secure random strings, classpath resources, system info, HTTP calls, and more).
+- `framework-spring-boot-starter`: 134 tests (pagination, unified exceptions including 406/413/503, auto-configuration conditionals and non-web startup, log masking, @ApiLog level, MDC across threads, JWT kid and rotation, request signing, cache abstraction, Redis return types and delete-on-failure, CORS wildcard rejection, sanitized outbound HTTP logging, validation constraints, and more).
 - `framework-test`: 6 tests (random secrets, issuing and cross-instance rejection in `JwtTestFactory`; annotation composition and container-bean registration of `@FrameworkRedisTest`).
-- `examples/demo-app`: 11 tests (2 `@FrameworkRedisTest` tests need Docker and are skipped when none is detected; the rest cover the real Spring Boot context, auto-configuration, MockMvc endpoints, masked-log capture, the JWT-enabled scenario, a `JwtTestFactory` example and Lombok + MapStruct mapping).
+- `examples/demo-app`: 15 tests (4 `@FrameworkRedisTest`-based Redis tests need Docker and are skipped when none is detected; the rest cover the real context, MockMvc endpoints, Redis/JWT demo endpoints, masked logs, JWT rotation scenario, async traceId, `JwtTestFactory`, Lombok + MapStruct).
 
 ## 8. License
 
