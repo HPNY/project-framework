@@ -51,16 +51,20 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # new-module.ps1：生成到临时目录且不注册，验证产物结构即可
-          $tmp = Join-Path $env:RUNNER_TEMP ('scaffold-' + [Guid]::NewGuid().ToString('N'))
-          pwsh -NoProfile -File scripts/new-module.ps1 -ArtifactId ci-smoke -PackageName com.hpny.cismoke -ModuleDirectory $tmp -RegisterModule:$false -WhatIf
+          # new-module.ps1 的 ModuleDirectory 必须在仓库内；用 -WhatIf 只验证规划，不实际写入
+          pwsh -NoProfile -File scripts/new-module.ps1 -ArtifactId ci-smoke -PackageName com.hpny.cismoke -ModuleDirectory modules/ci-smoke -RegisterModule false -WhatIf
           if ($LASTEXITCODE -ne 0) { throw 'new-module.ps1 -WhatIf 失败' }
-          # new-project.ps1：-WhatIf 不得创建任何文件
-          $before = (Get-ChildItem -Path . -Force | Measure-Object).Count
-          pwsh -NoProfile -File scripts/new-project.ps1 -ArtifactId ci-project -PackageName com.example.ciproject -TargetDirectory (Join-Path $env:RUNNER_TEMP 'ci-project') -WhatIf
+          if (Test-Path 'modules/ci-smoke') { throw 'new-module.ps1 -WhatIf 不应创建模块目录' }
+
+          # new-project.ps1：-WhatIf 不得创建目标目录
+          $projectDir = Join-Path $env:RUNNER_TEMP 'ci-project'
+          if (Test-Path $projectDir) { Remove-Item -Path $projectDir -Recurse -Force }
+          pwsh -NoProfile -File scripts/new-project.ps1 -ArtifactId ci-project -PackageName com.example.ciproject -TargetDirectory $projectDir -WhatIf
           if ($LASTEXITCODE -ne 0) { throw 'new-project.ps1 -WhatIf 失败' }
-          $after = (Get-ChildItem -Path . -Force | Measure-Object).Count
-          if ($before -ne $after) { throw '-WhatIf 不应写入文件' }
+          if (Test-Path $projectDir) { throw 'new-project.ps1 -WhatIf 不应创建目标目录' }
+
+          $dirty = git status --porcelain
+          if ($dirty) { throw "脚手架 -WhatIf 修改了工作区:`n$dirty" }
           Write-Host 'scaffolding smoke ok'
 
       - name: Upload test reports
