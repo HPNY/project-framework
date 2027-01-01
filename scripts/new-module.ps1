@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     在 project-framework 多模块仓库中生成业务模块骨架，并可选注册到根 POM。
 
