@@ -51,6 +51,14 @@
             <groupId>org.mapstruct</groupId>
             <artifactId>mapstruct</artifactId>
         </dependency>
+        <!--
+          国密 SM3 需要 BouncyCastle：framework-core 中它是 optional、不会传递，
+          应用骨架显式声明后 HashUtils.sm3Hex(...) 开箱可用，无需复制后再自行引入。
+        -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>

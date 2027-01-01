@@ -83,6 +83,15 @@
                 <artifactId>mapstruct</artifactId>
                 <version>${mapstruct.version}</version>
             </dependency>
+            <!--
+              SM3 由 BouncyCastle 实现。framework-core 中该依赖是 optional（不强制所有库消费者引入），
+              但在 dependencyManagement 中登记版本，使需要国密能力的应用与独立项目可直接声明而无需写版本。
+            -->
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcprov-jdk18on</artifactId>
+                <version>${bouncycastle.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 

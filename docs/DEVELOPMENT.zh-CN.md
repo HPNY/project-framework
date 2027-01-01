@@ -451,6 +451,7 @@ java -Dspring.profiles.active=prod -jar application/target/project-application-3
 - 暴露 `server.port`（默认 8080），健康检查指向 `/actuator/health`（也可用 `/actuator/health/liveness`、`/actuator/health/readiness`）。
 - 建议设置 `server.shutdown=graceful`，使滚动更新时存量请求处理完毕。
 - 容器必须能访问 Redis、数据库等外部服务；Redis 不可用只影响依赖它的 Bean（`RedisUtils`、`CacheService`、`@RequestLock`），上下文仍可启动。
+- **跨越 `v2` 锁 key 格式的滚动发布**：旧实例写 `prefix:Class.method:name=value...`，新实例写 `prefix:v2:Class.method:<sha256>`，重叠期间两者不争用同一个锁 key。把 `@RequestLock(expire=...)` 保持较短（默认 5 秒即可限定窗口），替换实例前先排空在途请求；若该窗口内绝不允许重复提交，宁可在这段时间暂停相关端点，也不要去拉长 TTL——长 TTL 才是节点持锁宕机时真正造成互斥缺口的原因。细节见 [ARCHITECTURE.zh-CN.md](ARCHITECTURE.zh-CN.md) 第 8 节。
 
 ### 8.5 发布框架
 

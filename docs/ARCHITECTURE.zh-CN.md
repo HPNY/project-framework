@@ -153,11 +153,12 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
   多实例仍可能各自加载一次。框架不提供 Caffeine / 二级缓存，热点 key 场景请自定义 `CacheService` 实现。
 - `framework-test` 的 `@FrameworkRedisTest` 需要可用的 Docker（本机或 CI）；检测不到 Docker 时默认自动跳过。设置系统属性 `-Dframework.test.redis.require-docker=true` 后（自带 CI 在 `docker info` 预检后会设置）缺失 Docker 将直接使构建失败而不是跳过。默认镜像为 `redis:7-alpine`，可用系统属性 `framework.test.redis.image` 覆盖。
 - 出站 HTTP 脱敏日志只覆盖通过注入的 `HttpClient` Bean 发起的调用（开启 `framework.http.logging.enabled` 时由 `SanitizedHttpClient` 包装）；`HttpUtils` 不传 client 的重载使用内部 `defaultClient()`，不经过包装；只结构化记录 JSON 与 `x-www-form-urlencoded` 类型的 body，其它类型只记占位；超过 `max-body-length` 整体不记录；不覆盖 RestTemplate / WebClient / OkHttp。
-- `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。key 使用带版本前缀的 `v2` SHA-256 格式；滚动发布期间新旧实例不共享锁（旧 key 按 TTL 自然过期），`@RequestLock.delimiter` 仅为源码兼容保留。
+- `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。key 使用带版本前缀的 `v2` SHA-256 格式；`@RequestLock.delimiter` 仅为源码兼容保留。
+- **滚动升级与 v2 锁 key**：旧实例写 `prefix:Class.method:name=value...`，新实例写 `prefix:v2:Class.method:<sha256>`，两者不会争用同一个 key，因此在重叠期间重复提交可能漏过互斥。该窗口由锁 TTL（默认 5 秒，`@RequestLock.expire`）限定，实践建议：把单个锁 TTL 保持较短、替换实例前先排空在途请求，或接受升级期间极短的互斥空窗。不要为了“熬过”发布而把 TTL 拉长——长 TTL 才是节点持锁宕机时真正造成互斥缺口的原因。
 - JWT 不包含刷新/吊销，Redis 不包含连接重试/熔断；示例不包含数据库访问层。
 - 证件工具只覆盖“结构化证件”：`IdCardUtils` 支持居民身份证（15/18 位）与港澳台居民居住证（18 位，地址码 81/82/83）——它们共用 GB 11643 结构与 MOD 11-2 校验位。护照、通行证等没有校验位、也没有内嵌生日与性别的证件不在 `IdCardUtils` 范围内；`PassportUtils` 仅做护照号的格式与字符集校验，**不能**核验真伪。证件真实性必须由第三方实名核验接口保证。
 - 升到 Spring Boot 4 需要额外处理 Jackson 3（包名 `com.fasterxml.jackson.*` → `tools.jackson.*`，且异常改为 unchecked）：受影响的只有 `LogSanitizer` 与 `RedisUtils` 两个文件；其余代码只用 `jakarta.*`，而 3 与 4 共用同一命名空间。
-- SM3 需要 BouncyCastle：`bcprov-jdk18on` 在 `framework-core` 中是 `optional` 依赖、**不会传递**，调用 `HashUtils.sm3Hex(...)` 的项目必须自行声明；SHA-256 / SHA-512 / HMAC-SHA256 开箱即用。
+- SM3 使用 BouncyCastle。`bcprov-jdk18on` 在 `framework-core` 中保持 `optional`，以免强制所有库消费者引入；但根 POM 已管理其版本，且 **`application` 与独立项目模板都显式声明了它**，因此从基座复制或生成的项目开箱即可用 `HashUtils.sm3Hex(...)`。只有直接把 `framework-core` 当纯工具库使用（例如只依赖该 jar 的定时任务）才需自行声明。SHA-256 / SHA-512 / HMAC-SHA256 无需额外依赖。
 - `@ApiLog` 解析的是**最具体方法**，因此在 JDK 动态代理（`proxy-target-class=false`）下写在实现类方法上的注解仍然生效。
 
 ### 运行时端点

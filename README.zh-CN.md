@@ -24,7 +24,7 @@ project-framework
 │       ├── HttpUtils                  # 基于 JDK HttpClient 的薄封装（超时、安全重试）
 │       ├── HttpResult                 # 响应记录（状态码、响应体、响应头）
 │       ├── HttpTransportException     # 传输层失败——不是 HTTP 状态码
-│       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3（需 bcprov）、常量时间比较
+│       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3、常量时间比较
 │       ├── AesGcmUtils                # AES-GCM 认证加密（随机 IV）
 │       ├── BooleanUtils               # 宽容解析 1/Y/true/yes/on/t
 │       ├── CharUtils                  # Unicode 感知空白判定与清理
@@ -238,7 +238,7 @@ mvn spring-boot:run
 | `HttpUtils` | 基于 JDK `HttpClient` 的薄封装：`get` / `postJson` / `postForm` / `send` / `getWithRetry` / `sendWithRetry`，以及 `newClient()` 与共享的 `defaultClient()` | 推荐默认值：**连接超时 3 秒、请求超时 10 秒、不跟随重定向、不自动重试**。`sendWithRetry` 只接受幂等方法（GET/HEAD/OPTIONS），且只在传输层失败或 408/429/502/503/504 时重试——重试 POST 可能重复扣款，500 通常是确定性缺陷。非 2xx 是 `HttpResult` 而**不是异常**；只有传输层失败才抛 `HttpTransportException`。不做熔断——请用 resilience4j / Sentinel |
 | `HttpResult` / `HttpTransportException` | 响应记录（`statusCode`、`body`、`headers`、`isSuccess()`、`header()`）与传输层异常 | `body` 仅文本（二进制响应请直接用 `HttpClient`）；`body` 为 null 时归一为 `""` |
 | `PassportUtils` | 护照号格式校验与脱敏（`isValid`/`normalize`/`mask`） | P2 预留：护照号无校验位、无内嵌生日与性别，**只能做格式与字符集判断，不能核验真伪**；确认无需求可整类删除 |
-| `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较，均同时提供 `String` 与 `byte[]` 重载 | 固定 UTF-8；不提供 MD5；`byte[]` 重载可对二进制直接摘要，无需绕经字符串（绕经会在非法 UTF-8 上被静默替换成 U+FFFD）；null 入参统一抛 `NullPointerException`；SM3 仅作为摘要原语，不当作带密钥签名 |
+| `HashUtils` | SHA-256、SHA-512、HMAC-SHA256、SM3、常量时间比较，均同时提供 `String` 与 `byte[]` 重载 | 固定 UTF-8；不提供 MD5；`byte[]` 重载可对二进制直接摘要，无需绕经字符串（绕经会在非法 UTF-8 上被静默替换成 U+FFFD）；null 入参统一抛 `NullPointerException`；SM3 仅作为摘要原语，不当作带密钥签名。BouncyCastle 已由 `application` 与独立项目模板声明，复制出的项目开箱可用 SM3；仅直接使用 `framework-core` 时才需自行引入 |
 | `RequestSignUtils` | 请求签名流程：`canonicalString` / `sign` / `verify` | 规范串 = 大写方法、路径、按参数名自然序排序并 URL 编码的 `k=v&...`、timestamp、nonce，以 \n 分隔；HMAC-SHA256 小写十六进制；验签常量时间比较；方法/路径/时间戳/nonce/参数名不允许换行 |
 | `AesGcmUtils` | AES-128/192/256-GCM、Base64 封装、随机密钥生成 | 每次加密使用随机 12 字节 IV 并带 128 位认证标签；密钥完全由调用方管理，框架不提供任何默认密钥 |
 
@@ -577,7 +577,7 @@ framework:
 - `framework-core`：194 个测试（数值精度、精确整数转换、Unicode 空白、身份证/护照校验、脱敏、摘要与 AES-GCM、Bean↔Map、字段注解扫描与跨容器实现的结构化深度比较、循环引用、文件流式 IO、CSV round-trip、zip 限额与 Zip Slip/符号链接、请求签名、安全随机串、classpath 资源、系统信息、HTTP 调用与重试等）。
 - `framework-spring-boot-starter`：278 个测试（分页与溢出处理、统一异常含方法参数校验/请求绑定/`ResponseStatusException`、自动装配条件与降级客户端、带参数名的日志脱敏、内容模式脱敏、嵌套敏感参数名与失败兜底、`debug-raw-keys` profile 策略与明文规则、JWT 校验失败诊断（原因/kid/指纹）与日志捕获、`@ApiLog` 日志失败隔离、MDC 跨线程、JWT kid/轮换/必要声明与构造期校验、缓存抽象、Redis 返回类型与失败即删除、CORS 校验、出站 HTTP 脱敏日志/取消/委托、规范化哈希请求锁 key、JSON 生成器脱敏不变量、验证约束等）。
 - `framework-test`：12 个测试（JWT 测试工厂的随机密钥、签发与跨实例拒绝校验；`@FrameworkRedisTest` 的注解组合、容器 Bean 注册与显式 Redis `@ServiceConnection` 连接名；Docker 强制开关）。
-- `application`：17 个测试（应用骨架：上下文加载、MockMvc 覆盖分层示例 CRUD/分页、校验与冲突错误码、系统信息接口、Actuator 健康/信息/探针与暴露范围）。
+- `application`：20 个测试（应用骨架：上下文加载、MockMvc 覆盖分层示例 CRUD/分页、校验与冲突错误码、系统信息接口、Actuator 健康/信息/探针与暴露范围、SM3 开箱可用标准向量）。
 - `examples/demo-app`：22 个测试（其中 5 个基于 `@FrameworkRedisTest` 的 Redis 测试需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实上下文、MockMvc 接口含分页溢出/校验与关闭 JWT 时的端点、JWT 签发/校验端点、脱敏日志、异步 traceId、`JwtTestFactory`、Lombok + MapStruct）。
 - CI 使用 JaCoCo 并执行 `bash scripts/verify-coverage.sh` 校验收覆盖率门槛（core 行/分支 90%/80%，starter 85%/75%，application 85%/60%，总计 85%/75%）。
 

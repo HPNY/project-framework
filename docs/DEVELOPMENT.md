@@ -623,6 +623,13 @@ framework:
 - Redis, the database and any external service must be reachable from the container; a missing Redis
   only affects Redis-backed beans (`RedisUtils`, `CacheService`, `@RequestLock`), the context still
   starts.
+- **Rolling a deploy that crosses the `v2` lock-key format**: old instances write
+  `prefix:Class.method:name=value...` and new ones write `prefix:v2:Class.method:<sha256>`, so for the
+  overlap the two do not contend on the same lock key. Keep `@RequestLock(expire=...)` short (the
+  default 5 s bounds the window), drain in-flight requests before killing an instance, and if a
+  duplicate submission is unacceptable during the window, pause those endpoints for the rollout
+  instead of lengthening the TTL — a long TTL is what creates a real gap when a node dies holding it.
+  Details in section 8 of [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### 8.5 Publishing the framework
 

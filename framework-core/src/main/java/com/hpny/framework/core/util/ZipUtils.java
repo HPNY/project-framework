@@ -176,14 +176,23 @@ public final class ZipUtils {
                     if (parent != null) {
                         Files.createDirectories(parent);
                     }
-                    totalSize = extractEntry(in, target, name, limits, totalSize);
+                    totalSize = extractEntry(in, targetRoot, target, name, limits, totalSize);
                 }
                 in.closeEntry();
             }
         }
     }
 
-    private static long extractEntry(ZipInputStream in, Path target, String entryName,
+    /**
+     * 写入单个文件条目：先落到目标目录内的临时文件，完整写出后再替换目标。
+     *
+     * <p>在最终 {@code move} 之前会<b>重新</b>校验目标路径上没有符号链接：条目遍历与落盘之间
+     * 存在时间窗，若期间有人把父目录替换成符号链接，移动就会写到目标目录之外。二次校验
+     * 把这个窗口压到「最后一次校验与 move 之间」的极短区间；要彻底消除需要操作系统级的
+     * {@code openat} 语义，{@code java.nio.file} 无法提供，因此本方法同时要求调用方不要
+     * 把解压目标目录暴露给不可信并发写入。</p>
+     */
+    private static long extractEntry(ZipInputStream in, Path targetRoot, Path target, String entryName,
                                      ZipLimits limits, long totalSize) throws IOException {
         Path temp = Files.createTempFile(target.getParent(), ".zip-", ".tmp");
         try {
@@ -205,6 +214,8 @@ public final class ZipUtils {
                     out.write(buffer, 0, read);
                 }
             }
+            // 落盘前二次校验，避免遍历后父目录被替换为符号链接导致写到目标目录之外
+            rejectSymbolicLinksOnPath(targetRoot, target);
             moveReplacing(temp, target);
             return totalSize;
         } finally {

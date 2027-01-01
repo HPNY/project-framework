@@ -128,7 +128,7 @@
 
 ### 基础框架化 —— 已完成
 
-- [x] **应用骨架** —— 新增 `application` 模块（`project-application`）：分层示例（`web` / `service` / `repository` / `model` / `mapper`）、内存仓储、多环境配置（`application.yml` / `-dev` / `-prod`）、统一响应、访问日志、traceId 与系统信息接口；17 个测试，可 `java -jar application/target/project-application-3.0.0.jar` 直接运行。
+- [x] **应用骨架** —— 新增 `application` 模块（`project-application`）：分层示例（`web` / `service` / `repository` / `model` / `mapper`）、内存仓储、多环境配置（`application.yml` / `-dev` / `-prod`）、统一响应、访问日志、traceId 与系统信息接口；20 个测试，可 `java -jar application/target/project-application-3.0.0.jar` 直接运行。
 - [x] **集中构建规范** —— 根 POM 统一 `annotationProcessorPaths`（lombok → lombok-mapstruct-binding → mapstruct-processor → spring-boot-configuration-processor），用 `maven-enforcer-plugin` 约束 JDK 17+/Maven 3.9+，纳入 `project-application` 依赖管理并注册到 reactor。
 - [x] **仓库内模块脚手架** —— `scripts/new-module.ps1` 在 `modules/` 下生成业务模块，按目录深度计算父 POM `relativePath`，幂等注册根 POM（事务式、失败回滚），支持 `-WhatIf` 与 `-RegisterModule:$false`；生成模块无需额外配置即可按父级规范编译。
 - [x] **扩展指南** —— `docs/DEVELOPMENT.zh-CN.md` / `DEVELOPMENT.md` 覆盖模块职责、三种扩展路径、分层、配置层级、业务自动装配、依赖规范、覆盖率门禁与评审清单。
