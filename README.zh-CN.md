@@ -208,7 +208,7 @@ mvn spring-boot:run
 3. 复制示例接口、测试和推荐的 `logback-spring.xml`。
 4. 生成后可直接构建与运行测试；把示例接口与测试删除即可得到干净业务工程。
 
-生成的项目已预置 **MapStruct 1.6.3 + Lombok**：`@Mapper(componentModel = "spring")` 与 `@Data` / `@Getter` / `@Setter` 无需额外配置即可编译。`examples/demo-app` 中的 `EchoView`（Lombok 生成访问器）与 `EchoMapper`（MapStruct）就是现成示例，`EchoMapperIntegrationTest` 验证生成的 Mapper Bean 可注入且不会把 `password` / `token` 映射进响应。`mapstruct-processor` 通过 `maven-compiler-plugin` 的 `annotationProcessorPaths` 接入，顺序为 **lombok → lombok-mapstruct-binding → mapstruct-processor**（不能调换，否则 MapStruct 看不到 Lombok 生成的访问器）；配置了 `annotationProcessorPaths` 后 javac 只运行其中列出的处理器，后续新增其它注解处理器必须一并加入。不需要 MapStruct 或 Lombok 时，删除 POM 中对应依赖、`annotationProcessorPaths` 与示例 Mapper 即可。
+生成的项目已预置 **MapStruct 1.6.3 + Lombok**：`@Mapper(componentModel = "spring")` 与 `@Data` / `@Getter` / `@Setter` 无需额外配置即可编译。`examples/demo-app` 中的 `EchoView`（Lombok 生成访问器）与 `EchoMapper`（MapStruct）就是现成示例，`EchoMapperIntegrationTest` 验证生成的 Mapper Bean 可注入且不会把 `password` / `token` 映射进响应。注解处理器统一配置在**根 POM**（`maven-compiler-plugin` 的 `pluginManagement`）中，顺序为 **lombok → lombok-mapstruct-binding → mapstruct-processor → spring-boot-configuration-processor**（不能调换，否则 MapStruct 看不到 Lombok 生成的访问器；最后一项生成 `@ConfigurationProperties` 元数据）。配置了 `annotationProcessorPaths` 后 javac 只运行其中列出的处理器，后续新增处理器必须一并加入——**优先加到根 POM**，因为模块若重复声明会**替换**父级列表而不是追加。生成的独立项目保留这份顺序的副本。不需要 MapStruct 或 Lombok 时，删除 POM 中对应依赖与示例 Mapper；基座内还需同步精简根 POM 的处理器列表。
 
 > 团队协作或换机器时，将 `framework-spring-boot-starter` 与 `framework-core` 发布到内部 Maven 仓库，并把 `<framework.version>` 指向发布版本即可。
 

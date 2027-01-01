@@ -89,9 +89,9 @@ application                      modules/<业务模块>
      -Description "Order business module"
    ```
 
-   参数说明：`-ArtifactId` 与 `-PackageName` 必填。`-ModuleDirectory` 默认 `modules/<artifactId>`，且必须位于仓库根目录内。`-Description` 可选。`-RegisterModule` 是 `[bool]`，默认 `$true`，关闭时写作 `-RegisterModule:$false`。`-FrameworkVersion` 默认 `3.0.0`，且必须与根 POM 的 `<version>` 一致——不一致时脚本会拒绝生成，避免父 POM 无法解析。`-ArtifactId` 必须匹配 `^[a-z][a-z0-9-]*$`，`-PackageName` 必须是小写点分包名——与 `scripts/new-project.ps1` 的校验规则一致。加 `-WhatIf` 只打印计划，不写入任何文件。
+   参数说明：`-ArtifactId` 与 `-PackageName` 必填。`-ModuleDirectory` 默认 `modules/<artifactId>`，且必须位于仓库根目录内。`-Description` 可选。`-RegisterModule` 默认 `$true`，接受 `true/false`、`$true/$false`、`1/0`（脚本自行解析，故 `powershell -File ... -RegisterModule false` 也可用），关闭写作 `-RegisterModule:$false` 或 `-RegisterModule false`。`-FrameworkVersion` 只是**提示值**：父坐标与版本实际从根 POM 读取，不一致时仅告警并采用根 POM 版本。`-ArtifactId` 必须匹配 `^[a-z][a-z0-9-]*$`，`-PackageName` 必须是小写点分包名——与 `scripts/new-project.ps1` 的校验规则一致。`-HostPackage`（默认 `com.hpny.app`）只影响生成 README 中的组件扫描提示。加 `-WhatIf` 只打印计划，不写入任何文件。
 2. 脚本生成 `modules/order-module/`，包含：
-   - `pom.xml`：parent 为 `com.hpny:project-framework`，`relativePath` 按目录深度计算；依赖 `framework-spring-boot-starter`、Web / Validation / AOP starter、`framework-test` 与 `spring-boot-starter-test`（`test` 作用域），并声明 `spring-boot-maven-plugin`；
+   - `pom.xml`：parent 坐标从根 POM 读取（当前为 `com.hpny:project-framework`，复制改名后仍可用），`relativePath` 按目录深度计算；依赖 `framework-spring-boot-starter`、Web / Validation / AOP starter、`framework-test` 与 `spring-boot-starter-test`（`test` 作用域），并声明 `spring-boot-maven-plugin`；
    - `src/main/java/<包路径>/OrderModuleApplication.java`：一个 `@SpringBootApplication` 类，便于将来独立部署或改造为库模块；
    - `src/main/resources/application.yml`：端口与应用名；
    - `README.md`：如何在根 POM 注册、`application` 如何依赖它。
@@ -145,7 +145,9 @@ application                      modules/<业务模块>
 3. 脚本复制 `examples/demo-app`，重写包路径、启动类名（`DemoApplication` 变为 `OrderServiceApplication`）与应用名，并用 `scripts/templates/pom.xml.tpl` 生成独立 `pom.xml`（parent 为 `spring-boot-starter-parent` 3.5.16，含 `framework.version` 属性，已预置 MapStruct 1.6.3 与 Lombok）。
 4. 删除示例端点与测试，再按第 3 节分层开发。
 
-生成的项目完全独立：升级框架只需在该项目修改 `framework.version`，无需触碰框架源码。运行期与框架仓库不共享任何内容，只有发布出去的 jar。
+生成的项目完全独立：升级框架只需在该项目修改 `framework.version`，无需触碰框架源码。运行期与框架仓库不共享任何内容，只依赖已安装的 jar。
+
+生成的项目**不包含** Maven Wrapper（未从本仓库复制），因此需要本机安装 Maven 3.9+；其生成的 `README.md` 已写明这一点。相对地，本仓库内所有模块都使用自带的 `./mvnw`。
 
 ### 2.4 三种方式对比
 
@@ -367,12 +369,15 @@ public class OrderModuleConfiguration {
 - Redis 测试使用 `framework-test` 的 `@FrameworkRedisTest`（test 作用域）：Testcontainers 启动真实 Redis，并由 `@ServiceConnection` 完成装配。无 Docker 时测试被跳过；传 `-Dframework.test.redis.require-docker=true` 则直接失败。测试中不要硬编码 Redis 地址。
 - JWT 测试使用 `JwtTestFactory`，每次调用生成新的 32 字节密钥。
 
-覆盖率：JaCoCo 报告由同一次 `verify` 产出，`scripts/verify-coverage.sh` 负责门禁。
+覆盖率：根 POM 已把 JaCoCo 绑定到 `verify` 阶段，因此直接 `./mvnw clean verify` 就会为每个模块写出
+`target/site/jacoco/jacoco.csv`；随后由 `scripts/verify-coverage.sh` 执行门禁。
 
 ```powershell
-./mvnw -B -ntp clean org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent verify org.jacoco:jacoco-maven-plugin:0.8.12:report
+./mvnw clean verify
 bash scripts/verify-coverage.sh
 ```
+
+长写法（`org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent verify ...:report`）依然可用，也是 CI 显式调用的形式，但本地无需这样写。
 
 | 门禁 | 行覆盖 | 分支覆盖 |
 | --- | --- | --- |
@@ -381,7 +386,7 @@ bash scripts/verify-coverage.sh
 | `application` | 85% | 60% |
 | `TOTAL`（汇总） | 85% | 75% |
 
-门槛可用 `CORE_LINE_THRESHOLD`、`CORE_BRANCH_THRESHOLD`、`STARTER_LINE_THRESHOLD`、`STARTER_BRANCH_THRESHOLD`、`APP_LINE_THRESHOLD`、`APP_BRANCH_THRESHOLD`、`TOTAL_LINE_THRESHOLD`、`TOTAL_BRANCH_THRESHOLD` 覆盖。`framework-test` 与 `examples/demo-app` 只汇总到 `TOTAL`，不单独设门槛。报告缺失时脚本直接失败，因此先执行带 JaCoCo 的构建。脚本是 bash 脚本：Windows 下请在 Git Bash 或 WSL 中运行。
+门槛可用 8 个环境变量覆盖：`CORE_LINE_THRESHOLD`、`CORE_BRANCH_THRESHOLD`、`STARTER_LINE_THRESHOLD`、`STARTER_BRANCH_THRESHOLD`、`APP_LINE_THRESHOLD`、`APP_BRANCH_THRESHOLD`、`TOTAL_LINE_THRESHOLD`、`TOTAL_BRANCH_THRESHOLD`。`framework-test` 与 `examples/demo-app` 只汇总到 `TOTAL`，不单独设门槛。报告缺失时脚本直接失败，因此先执行构建。脚本是 bash 脚本：Windows 下请在 Git Bash 或 WSL 中运行。
 
 脚本从**固定模块列表**读取 `target/site/jacoco/jacoco.csv`，并以同一列表汇总 `TOTAL`。该数组当前列出 `framework-core`、`framework-spring-boot-starter`、`framework-test`、`application` 与 `examples/demo-app`，因此 `application` 同时参与逐模块门禁（行 85% / 分支 60%）与 `TOTAL`；新增的 `modules/*` 在加入之前不参与门禁，请与新增模块的改动一并加入。另外根 POM 已把 JaCoCo 绑定到 `verify` 阶段，本地 `clean verify` 就会产出报告，无需额外调用插件。
 
@@ -389,11 +394,12 @@ CI（`.github/workflows/build.yml`）在每次 push、tag 与 pull request 时�
 
 1. JDK 17 与 21 矩阵。
 2. `docker info` 预检，因为 `@FrameworkRedisTest` 依赖 Testcontainers。
-3. `./mvnw -B -ntp clean jacoco:prepare-agent verify jacoco:report -Dframework.test.redis.require-docker=true`。
+3. `./mvnw -B -ntp clean org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent verify org.jacoco:jacoco-maven-plugin:0.8.12:report -Dframework.test.redis.require-docker=true`（POM 已把 JaCoCo 绑定到 `verify`，显式目标在当前有冗余，但能让报告生成不依赖未来的 POM 改动）。
 4. `bash scripts/verify-coverage.sh`。
-5. 上传 surefire / failsafe / JaCoCo 报告为构件。
+5. `new-module.ps1` / `new-project.ps1` 的 `-WhatIf` 冒烟。
+6. 上传 surefire / failsafe / JaCoCo 报告为构件。
 
-本地提交前的等价操作就是第 3 步加第 4 步。
+本地提交前的等价操作是第 3 步（或直接 `./mvnw clean verify`）加第 4 步。
 
 ## 8. 构建与发布
 
@@ -449,7 +455,7 @@ java -Dspring.profiles.active=prod -jar application/target/project-application-3
 ### 8.5 发布框架
 
 - **可选，当前不在范围内。** 本仓库按“复制式”使用（第 9 节），框架以源码形式被消费，因此未配置 `distributionManagement`，也没有发布流水线。
-- 若后续团队确实需要制品：版本号只有一处（根 POM `<version>`），用 `./mvnw deploy` 发布到内部仓库即可发布 `framework-core`、`framework-spring-boot-starter`、`framework-test`；`application` 通常不发布或仅作模板。此时 `scripts/new-project.ps1` / `new-module.ps1` 的 `-FrameworkVersion` 必须显式传发布版本。
+- 若后续团队确实需要制品：版本号只有一处（根 POM `<version>`），用 `./mvnw deploy` 发布到内部仓库即可发布 `framework-core`、`framework-spring-boot-starter`、`framework-test`；`application` 通常不发布或仅作模板。对 `new-project.ps1` 而言 `-FrameworkVersion` 就是生成项目里 `framework.version` 的取值，需显式传发布版本；`new-module.ps1` 的父坐标与版本直接取自根 POM，其 `-FrameworkVersion` 仅为提示值，不一致只告警。
 
 ## 9. 把本仓库复制为项目基座
 
@@ -479,7 +485,7 @@ java -Dspring.profiles.active=prod -jar application/target/project-application-3
 1. 根 POM 的 `artifactId` / `name` / `description`（当前为 `project-framework`）。
 2. `application` 的 artifactId（`project-application`）、`spring.application.name`、`Application` 所在包（`com.hpny.app`）、`server.port`。
 3. `framework.jwt.issuer` / `audience` 默认值，以及网关约定的 `X-Request-Id` 等。
-4. 若希望新模块使用自有 groupId，调整 `scripts/new-module.ps1` 的调用参数；`-FrameworkVersion` 必须与根 POM 一致。
+4. 若希望新模块使用自有 groupId，调整 `scripts/new-module.ps1` 的调用参数；父坐标与版本直接取自根 POM，`-HostPackage` 只影响生成 README 中的扫描提示。
 5. CI 工作流名称与上传制品名。
 
 ### 9.4 基座与副本的维护边界
@@ -498,8 +504,8 @@ java -Dspring.profiles.active=prod -jar application/target/project-application-3
 | 依赖 | 新依赖在根 POM 有版本属性与 `dependencyManagement` 条目；模块 POM 不写版本号 |
 | 依赖 | 新模块出现在根 POM `<modules>`、`dependencyManagement` 中；需要门禁时同时加入 `scripts/verify-coverage.sh` |
 | 依赖 | 没有 `framework-*` 模块依赖 `application`、`modules/*` 或 `examples/demo-app` |
-| 依赖 | 注解处理器只在根 POM `pluginManagement` 中配置，且顺序正确 |
-| 分层 | 代码位于 `web` / `service` / `repository` / `model` / `config`，且同一应用只用一种结构 |
+| 依赖 | 注解处理器在根 POM `pluginManagement` 中按正确顺序配置；模块若重复声明会替换父级列表，因此优先加到根 POM |
+| 分层 | 代码位于 `web` / `service` / `repository` / `model` / `mapper`（仅应用私有装配才加 `config`），且同一应用只用一种结构 |
 | 分层 | Controller 返回 `ApiResponse<T>`，不含业务逻辑与事务 |
 | 分层 | 没有重复实现框架已有工具 |
 | 错误码 | 新业务错误码使用自有 `ErrorCode` 枚举（`2xxxx` 号段），以 `BusinessException` 抛出 |

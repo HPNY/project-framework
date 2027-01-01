@@ -109,13 +109,17 @@ a different team.
 
    Parameters: `-ArtifactId` and `-PackageName` are mandatory. `-ModuleDirectory` defaults to
    `modules/<artifactId>` and must stay inside the repository root. `-Description` is optional.
-   `-RegisterModule` is a `[bool]` defaulting to `$true`; turn it off as `-RegisterModule:$false`.
-   `-FrameworkVersion` defaults to `3.0.0` and must equal the root POM's `<version>` — the script
-   refuses to generate a module whose parent version cannot be resolved. `-ArtifactId` must match
-   `^[a-z][a-z0-9-]*$` and `-PackageName` must be a lowercase dotted package name, the same rules
-   `scripts/new-project.ps1` applies. `-WhatIf` prints the plan without writing anything.
+   `-RegisterModule` defaults to `$true` and accepts `true/false`, `$true/$false` and `1/0` (the script
+   parses it itself so `powershell -File ... -RegisterModule false` works too); turn it off with either
+   `-RegisterModule:$false` or `-RegisterModule false`.
+   `-FrameworkVersion` is a **hint**: the parent coordinates and version are read from the root POM, and
+   a mismatch only produces a warning before the root POM's own version is used. `-ArtifactId` must
+   match `^[a-z][a-z0-9-]*$` and `-PackageName` must be a lowercase dotted package name, the same rules
+   `scripts/new-project.ps1` applies. `-HostPackage` (default `com.hpny.app`) only shapes the generated
+   README's component-scan hint. `-WhatIf` prints the plan without writing anything.
 2. The script generates `modules/order-module/` with:
-   - `pom.xml`: parent `com.hpny:project-framework`, `relativePath` computed from the directory depth,
+   - `pom.xml`: parent coordinates read from the root POM (`com.hpny:project-framework` today, so a
+     renamed copy keeps working), `relativePath` computed from the directory depth,
      dependencies on `framework-spring-boot-starter`, the Web / Validation / AOP starters,
      `framework-test` and `spring-boot-starter-test` in `test` scope, plus `spring-boot-maven-plugin`;
    - `src/main/java/<package path>/OrderModuleApplication.java`: an `@SpringBootApplication` class so
@@ -195,7 +199,11 @@ dependency instead of being developed in this repository.
 
 The generated project is independent: upgrading the framework means bumping `framework.version`
 there, and never touching the framework source. Nothing in the framework repository is shared at
-runtime; only the published jars are.
+runtime; only the installed jars are.
+
+The generated project does **not** include the Maven Wrapper (it is not copied from this repository),
+so it needs a local Maven 3.9+ installation; its generated `README.md` says so. Inside this repository,
+by contrast, every module uses the shipped `./mvnw`.
 
 ### 2.4 Path comparison
 
@@ -500,13 +508,16 @@ Test placement and naming:
   `-Dframework.test.redis.require-docker=true` to fail instead. Never hard-code a Redis URL in a test.
 - JWT tests use `JwtTestFactory`, which generates a fresh 32-byte secret per call.
 
-Coverage: JaCoCo reports are produced by the same `verify` run, and `scripts/verify-coverage.sh`
-enforces the gates.
+Coverage: JaCoCo is bound to `verify` in the root POM, so a plain `./mvnw clean verify` already writes
+`target/site/jacoco/jacoco.csv` for every module. `scripts/verify-coverage.sh` then enforces the gates.
 
 ```powershell
-./mvnw -B -ntp clean org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent verify org.jacoco:jacoco-maven-plugin:0.8.12:report
+./mvnw clean verify
 bash scripts/verify-coverage.sh
 ```
+
+The long form (`org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent verify ...:report`) still works and is
+what CI uses explicitly, but it is not required locally.
 
 | Gate | Line | Branch |
 | --- | --- | --- |
@@ -515,14 +526,12 @@ bash scripts/verify-coverage.sh
 | `application` | 85% | 60% |
 | `TOTAL` (aggregate) | 85% | 75% |
 
-The gates are overridable through `CORE_*`, `STARTER_*`, `APP_*` and `TOTAL_*` environment
-variables. `framework-test` and `examples/demo-app` are reported but not gated separately; they only
-contribute to `TOTAL`.
-
-Thresholds can be overridden with `CORE_LINE_THRESHOLD`, `CORE_BRANCH_THRESHOLD`,
-`STARTER_LINE_THRESHOLD`, `STARTER_BRANCH_THRESHOLD`, `TOTAL_LINE_THRESHOLD` and
-`TOTAL_BRANCH_THRESHOLD`. The script fails when a report is missing, so run the JaCoCo-enabled build
-first. It is a bash script: on Windows run it under Git Bash or WSL.
+Thresholds are overridable through eight environment variables: `CORE_LINE_THRESHOLD`,
+`CORE_BRANCH_THRESHOLD`, `STARTER_LINE_THRESHOLD`, `STARTER_BRANCH_THRESHOLD`,
+`APP_LINE_THRESHOLD`, `APP_BRANCH_THRESHOLD`, `TOTAL_LINE_THRESHOLD` and `TOTAL_BRANCH_THRESHOLD`.
+`framework-test` and `examples/demo-app` are reported but not gated separately; they only contribute to
+`TOTAL`. The script fails when a report is missing, so run the build first. It is a bash script: on
+Windows run it under Git Bash or WSL.
 
 The script reads `target/site/jacoco/jacoco.csv` from a **fixed module list** and aggregates the same
 list into `TOTAL`. That array currently lists `framework-core`, `framework-spring-boot-starter`,
@@ -535,11 +544,14 @@ CI (`.github/workflows/build.yml`) runs on every push, tag and pull request:
 
 1. JDK 17 and 21 matrix.
 2. `docker info` preflight, because `@FrameworkRedisTest` needs Testcontainers.
-3. `./mvnw -B -ntp clean jacoco:prepare-agent verify jacoco:report -Dframework.test.redis.require-docker=true`.
+3. `./mvnw -B -ntp clean org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent verify org.jacoco:jacoco-maven-plugin:0.8.12:report -Dframework.test.redis.require-docker=true`
+   (the explicit goals are redundant now that the POM binds JaCoCo to `verify`, but they keep the
+   report generation independent of future POM changes).
 4. `bash scripts/verify-coverage.sh`.
-5. Upload of surefire / failsafe / JaCoCo reports as an artifact.
+5. `new-module.ps1` / `new-project.ps1` `-WhatIf` smoke test.
+6. Upload of surefire / failsafe / JaCoCo reports as an artifact.
 
-The local equivalent before pushing is step 3 followed by step 4.
+The local equivalent before pushing is step 3 (or a plain `./mvnw clean verify`) followed by step 4.
 
 ## 8. Build and release
 
@@ -620,8 +632,10 @@ framework:
 - If a team later needs artifacts, the version lives in one place — the root POM `<version>` — and
   `./mvnw deploy` to an internal repository publishes `framework-core`,
   `framework-spring-boot-starter` and `framework-test`; `application` is normally not published, or
-  only as a template. `scripts/new-project.ps1` / `new-module.ps1` default to `-FrameworkVersion 3.0.0`
-  and must be passed the released version explicitly.
+  only as a template. For `new-project.ps1` the `-FrameworkVersion` value is what the generated
+  `framework.version` becomes, so pass the released version explicitly. `new-module.ps1` takes the
+  parent coordinates and version from the root POM itself; its `-FrameworkVersion` is only a hint and a
+  mismatch merely warns.
 
 ## 9. Copying this repository as your project base
 
@@ -653,7 +667,7 @@ absorbing business code.
 1. Root `artifactId` / `name` / `description` (currently `project-framework`).
 2. `application` artifactId (`project-application`), `spring.application.name`, `Application` package (`com.hpny.app`), `server.port`.
 3. `framework.jwt.issuer` / `audience` defaults and any `X-Request-Id` conventions your gateway expects.
-4. Scaffolder defaults if you want new modules under your own group id (`scripts/new-module.ps1 -PackageName` is per call; `-FrameworkVersion` stays aligned with the root POM).
+4. Scaffolder defaults if you want new modules under your own group id (`scripts/new-module.ps1 -PackageName` is per call; the parent coordinates and version are read from the root POM, and `-HostPackage` only adjusts the generated README hint).
 5. CI workflow names and artifact names.
 
 ### 9.4 Keeping the base and the copy apart
@@ -672,8 +686,8 @@ Walk this list before opening a pull request:
 | Dependencies | The new dependency has a version property and a `dependencyManagement` entry in the root POM; no module POM declares a version |
 | Dependencies | A new module appears in the root POM `<modules>`, in `dependencyManagement`, and in `scripts/verify-coverage.sh` if it must be gated |
 | Dependencies | No `framework-*` module depends on `application`, `modules/*` or `examples/demo-app` |
-| Dependencies | Annotation processors are only configured in the root POM `pluginManagement`, in the documented order |
-| Layering | Code sits in `web` / `service` / `repository` / `model` / `config`, with one consistent structure per application |
+| Dependencies | Annotation processors are configured in the root POM `pluginManagement` in the documented order; a module that redeclares the list replaces the parent's, so prefer adding processors to the root POM |
+| Layering | Code sits in `web` / `service` / `repository` / `model` / `mapper` (add `config` only for app-private wiring), with one consistent structure per application |
 | Layering | Controllers return `ApiResponse<T>` and carry no business logic or transaction |
 | Layering | No framework utility was re-implemented |
 | Errors | New business codes use their own `ErrorCode` enum in the `2xxxx` range and are thrown as `BusinessException` |
