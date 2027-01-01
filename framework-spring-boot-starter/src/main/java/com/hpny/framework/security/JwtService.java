@@ -1,25 +1,36 @@
 package com.hpny.framework.security;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.IncorrectClaimException;
+import io.jsonwebtoken.InvalidClaimException;
 import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.JwtParserBuilder;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import io.jsonwebtoken.security.SignatureException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.util.StringUtils;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -43,9 +54,21 @@ import java.util.stream.Stream;
  * 轮换时把旧密钥连同其 {@code kid} 加入 {@code previous-keys}、替换当前 {@code secret} 与 {@code kid}，
  * 旧令牌在过期前仍可通过验签，超过令牌有效期后从配置移除旧密钥即可。升级前签发的不带 {@code kid}
  * 的旧令牌会依次尝试当前密钥与 previous-keys，仍然有效。</p>
+ *
+ * <p><b>排障日志</b>：校验失败且 DEBUG 开启时输出单行
+ * {@code jwt_validation_failed reason=... kid=... fingerprint=...}，不记录令牌与声明内容；
+ * {@code fingerprint} 为完整令牌 SHA-256 的前 12 位十六进制小写，{@code kid} 取自令牌头并清洗截断。
+ * DEBUG 关闭时不计算指纹、不解析令牌头。</p>
  */
 public class JwtService {
 
+    private static final Logger log = LoggerFactory.getLogger(JwtService.class);
+    private static final ObjectMapper DIAGNOSTIC_MAPPER = new ObjectMapper();
+    private static final int FINGERPRINT_HEX_LENGTH = 12;
+    private static final int MAX_KID_LOG_LENGTH = 64;
+    private static final int MAX_DIAGNOSTIC_HEADER_LENGTH = 2048;
+    /** 日志中无法安全取得 kid 或指纹时的占位符。 */
+    private static final String LOG_ABSENT = "-";
     private static final Set<String> RESERVED_CLAIMS = Collections.unmodifiableSet(Stream.of(
             "iss", "sub", "aud", "exp", "nbf", "iat", "jti"
     ).collect(Collectors.toSet()));
@@ -180,6 +203,7 @@ public class JwtService {
      */
     public Claims parse(String token) {
         if (!StringUtils.hasText(token)) {
+            logValidationFailure("missing-token", null);
             throw new JwtTokenException("登录凭证不能为空");
         }
         String trimmed = token.trim();
@@ -188,11 +212,16 @@ public class JwtService {
             validateRequiredClaims(claims);
             return claims;
         } catch (ExpiredJwtException ex) {
+            logValidationFailure("expired", trimmed);
             throw new JwtTokenException("登录凭证已过期，请重新登录", ex);
+        } catch (JwtTokenException ex) {
+            logValidationFailure("missing-claim", trimmed);
+            throw ex;
         } catch (JwtException | IllegalArgumentException ex) {
             if (!headerHasKid(trimmed)) {
                 return parseLegacyToken(trimmed, ex);
             }
+            logValidationFailure(classifyFailure(ex), trimmed);
             throw new JwtTokenException("登录凭证无效", ex);
         }
     }
@@ -204,13 +233,16 @@ public class JwtService {
                 validateRequiredClaims(claims);
                 return claims;
             } catch (ExpiredJwtException ex) {
+                logValidationFailure("expired", token);
                 throw new JwtTokenException("登录凭证已过期，请重新登录", ex);
             } catch (JwtTokenException ex) {
+                logValidationFailure("missing-claim", token);
                 throw ex;
             } catch (JwtException | IllegalArgumentException ignored) {
                 // 尝试下一个密钥
             }
         }
+        logValidationFailure(classifyFailure(original), token);
         throw new JwtTokenException("登录凭证无效", original);
     }
 
@@ -244,6 +276,100 @@ public class JwtService {
         } catch (JwtTokenException ex) {
             return false;
         }
+    }
+
+    /**
+     * 记录校验失败诊断日志。仅在 DEBUG 开启时计算指纹并解析令牌头，
+     * 且只输出分类原因、清洗截断后的 kid 与完整令牌的 SHA-256 前 12 位十六进制指纹。
+     */
+    private static void logValidationFailure(String reason, String token) {
+        if (!log.isDebugEnabled()) {
+            return;
+        }
+        String kid = LOG_ABSENT;
+        String fingerprint = LOG_ABSENT;
+        if (token != null && !token.isEmpty()) {
+            try {
+                fingerprint = tokenFingerprint(token);
+                kid = extractSafeKid(token);
+            } catch (RuntimeException ex) {
+                // 诊断计算失败不影响校验结果，也不把可能的异常细节写入日志
+                fingerprint = LOG_ABSENT;
+                kid = LOG_ABSENT;
+            }
+        }
+        log.debug("jwt_validation_failed reason={} kid={} fingerprint={}", reason, kid, fingerprint);
+    }
+
+    private static String tokenFingerprint(String token) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, FINGERPRINT_HEX_LENGTH);
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 不可用", ex);
+        }
+    }
+
+    /** 仅用于诊断日志：从令牌头尽力提取并清洗 kid，任何解析失败都返回占位符。 */
+    private static String extractSafeKid(String token) {
+        int dot = token.indexOf('.');
+        if (dot <= 0 || dot > MAX_DIAGNOSTIC_HEADER_LENGTH) {
+            return LOG_ABSENT;
+        }
+        try {
+            byte[] headerBytes = Base64.getUrlDecoder().decode(token.substring(0, dot));
+            JsonNode header = DIAGNOSTIC_MAPPER.readTree(headerBytes);
+            if (header == null || !header.isObject()) {
+                return LOG_ABSENT;
+            }
+            JsonNode kidNode = header.get("kid");
+            if (kidNode == null || !kidNode.isTextual()) {
+                return LOG_ABSENT;
+            }
+            String sanitized = sanitizeKid(kidNode.asText());
+            return sanitized.isEmpty() ? LOG_ABSENT : sanitized;
+        } catch (Exception ex) {
+            return LOG_ABSENT;
+        }
+    }
+
+    /** 只保留字母、数字与 . _ - : ，其余字符替换为下划线，并截断到固定长度。 */
+    private static String sanitizeKid(String rawKid) {
+        int length = Math.min(rawKid.length(), MAX_KID_LOG_LENGTH);
+        StringBuilder sanitized = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            char c = rawKid.charAt(i);
+            boolean safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' || c == ':';
+            sanitized.append(safe ? c : '_');
+        }
+        return sanitized.toString();
+    }
+
+    private static String classifyFailure(Throwable failure) {
+        if (failure instanceof ExpiredJwtException) {
+            return "expired";
+        }
+        if (failure instanceof MalformedJwtException || failure instanceof DecodingException) {
+            return "malformed";
+        }
+        if (failure instanceof UnsupportedJwtException) {
+            return "unsupported";
+        }
+        if (failure instanceof SignatureException) {
+            return "bad-signature";
+        }
+        if (failure instanceof IncorrectClaimException) {
+            return "invalid";
+        }
+        if (failure instanceof InvalidClaimException) {
+            return "missing-claim";
+        }
+        if (failure instanceof IllegalArgumentException) {
+            return "malformed";
+        }
+        return "invalid";
     }
 
     private static String requireKid(String kid, String name) {

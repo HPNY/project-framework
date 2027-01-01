@@ -5,8 +5,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.core.HashOperations;
+import org.springframework.data.redis.core.ListOperations;
+import org.springframework.data.redis.core.SetOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.ZSetOperations;
 
 import java.util.HashMap;
 import java.util.List;
@@ -142,6 +145,160 @@ class RedisUtilsTest {
         verify(template, org.mockito.Mockito.never()).delete(anyString());
     }
 
+    @Test
+    void rejectsNullConstructorAndTypeArguments() {
+        assertThrows(NullPointerException.class, () -> new RedisUtils(null, objectMapper));
+        assertThrows(NullPointerException.class, () -> new RedisUtils(template, null));
+        assertThrows(NullPointerException.class, () -> redisUtils.getObject("k", null));
+        assertThrows(NullPointerException.class, () -> redisUtils.getList("k", null));
+    }
+
+    @Test
+    void setObjectWithTimeoutPassesTimeoutAndUnit() {
+        when(template.opsForValue()).thenReturn(valueOps);
+
+        redisUtils.setObject("user:1", new DemoUser(1L, "a"), 30L, TimeUnit.SECONDS);
+
+        ArgumentCaptor<String> jsonCaptor = ArgumentCaptor.forClass(String.class);
+        verify(valueOps).set(eq("user:1"), jsonCaptor.capture(), eq(30L), eq(TimeUnit.SECONDS));
+        assertTrue(jsonCaptor.getValue().contains("\"name\":\"a\""));
+    }
+
+    @Test
+    void serializationFailureIsWrappedAsIllegalArgumentException() {
+        when(template.opsForValue()).thenReturn(valueOps);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> redisUtils.setObject("bad:object", new Unserializable()));
+
+        assertEquals("Redis JSON 序列化失败", ex.getMessage());
+        verify(valueOps, org.mockito.Mockito.never()).set(anyString(), anyString());
+    }
+
+    @Test
+    void shapeMismatchIsTreatedAsDeserializationFailureAndCanDeleteKey() {
+        when(template.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("not-an-object")).thenReturn("[1,2]");
+        when(valueOps.get("not-a-list")).thenReturn("{\"id\":1}");
+        when(template.delete("not-an-object")).thenReturn(true);
+        when(template.delete("not-a-list")).thenReturn(true);
+
+        assertThrows(IllegalStateException.class,
+                () -> redisUtils.getObject("not-an-object", DemoUser.class));
+        assertThrows(IllegalStateException.class,
+                () -> redisUtils.getList("not-a-list", DemoUser.class));
+        assertNull(redisUtils.getObject("not-an-object", DemoUser.class, true));
+        assertNull(redisUtils.getList("not-a-list", DemoUser.class, true));
+
+        verify(template).delete("not-an-object");
+        verify(template).delete("not-a-list");
+    }
+
+    @Test
+    void readsJsonNullLiteralAsNull() {
+        when(template.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("null-object")).thenReturn("null");
+        when(valueOps.get("null-list")).thenReturn("null");
+
+        assertNull(redisUtils.getObject("null-object", DemoUser.class));
+        assertNull(redisUtils.getList("null-list", DemoUser.class));
+    }
+
+    @Test
+    void delegatesRemainingKeyValueAndHashOperations() {
+        when(template.opsForValue()).thenReturn(valueOps);
+        when(template.<String, String>opsForHash()).thenReturn(hashOps);
+
+        redisUtils.delete("k");
+        redisUtils.delete(List.of("k1", "k2"));
+        redisUtils.hasKey("k");
+        redisUtils.expire("k", 10L, TimeUnit.SECONDS);
+        redisUtils.getExpire("k", TimeUnit.SECONDS);
+        redisUtils.setIfAbsent("k", "v");
+        redisUtils.multiGet(List.of("k1", "k2"));
+        redisUtils.multiSet(Map.of("k1", "v1"));
+        redisUtils.multiSetIfAbsent(Map.of("k1", "v1"));
+        redisUtils.increment("n", 2L);
+        redisUtils.increment("n", 1.5d);
+        redisUtils.hDelete("h", "f1", "f2");
+        redisUtils.hExists("h", "f");
+        redisUtils.hIncrement("h", "f", 2L);
+        redisUtils.hKeys("h");
+
+        verify(template).delete("k");
+        verify(template).delete(List.of("k1", "k2"));
+        verify(template).hasKey("k");
+        verify(template).expire("k", 10L, TimeUnit.SECONDS);
+        verify(template).getExpire("k", TimeUnit.SECONDS);
+        verify(valueOps).setIfAbsent("k", "v");
+        verify(valueOps).multiGet(List.of("k1", "k2"));
+        verify(valueOps).multiSet(Map.of("k1", "v1"));
+        verify(valueOps).multiSetIfAbsent(Map.of("k1", "v1"));
+        verify(valueOps).increment("n", 2L);
+        verify(valueOps).increment("n", 1.5d);
+        verify(hashOps).delete("h", "f1", "f2");
+        verify(hashOps).hasKey("h", "f");
+        verify(hashOps).increment("h", "f", 2L);
+        verify(hashOps).keys("h");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void delegatesListSetAndZSetOperations() {
+        ListOperations<String, String> listOps = mock(ListOperations.class);
+        SetOperations<String, String> setOps = mock(SetOperations.class);
+        ZSetOperations<String, String> zSetOps = mock(ZSetOperations.class);
+        when(template.opsForList()).thenReturn(listOps);
+        when(template.opsForSet()).thenReturn(setOps);
+        when(template.opsForZSet()).thenReturn(zSetOps);
+
+        redisUtils.lLeftPush("l", "v");
+        redisUtils.lLeftPushAll("l", "a", "b");
+        redisUtils.lRightPush("l", "v");
+        redisUtils.lRightPushAll("l", "a", "b");
+        redisUtils.lRange("l", 0, -1);
+        redisUtils.lLeftPop("l");
+        redisUtils.lRightPop("l");
+        redisUtils.lLen("l");
+        redisUtils.lRemove("l", 1, "v");
+        redisUtils.sAdd("s", "a", "b");
+        redisUtils.sRemove("s", "a");
+        redisUtils.sMembers("s");
+        redisUtils.sIsMember("s", "a");
+        redisUtils.sSize("s");
+        redisUtils.zAdd("z", "m", 1.5d);
+        redisUtils.zRemove("z", "m");
+        redisUtils.zRange("z", 0, -1);
+        redisUtils.zRangeByScore("z", 0, 10);
+        redisUtils.zIncrementScore("z", "m", 1.0d);
+        redisUtils.zScore("z", "m");
+        redisUtils.zSize("z");
+        redisUtils.zCount("z", 0, 10);
+
+        verify(listOps).leftPush("l", "v");
+        verify(listOps).leftPushAll("l", "a", "b");
+        verify(listOps).rightPush("l", "v");
+        verify(listOps).rightPushAll("l", "a", "b");
+        verify(listOps).range("l", 0, -1);
+        verify(listOps).leftPop("l");
+        verify(listOps).rightPop("l");
+        verify(listOps).size("l");
+        verify(listOps).remove("l", 1, "v");
+        verify(setOps).add("s", "a", "b");
+        verify(setOps).remove("s", (Object) "a");
+        verify(setOps).members("s");
+        verify(setOps).isMember("s", "a");
+        verify(setOps).size("s");
+        verify(zSetOps).add("z", "m", 1.5d);
+        verify(zSetOps).remove("z", (Object) "m");
+        verify(zSetOps).range("z", 0, -1);
+        verify(zSetOps).rangeByScore("z", 0, 10);
+        verify(zSetOps).incrementScore("z", "m", 1.0d);
+        verify(zSetOps).score("z", "m");
+        verify(zSetOps).size("z");
+        verify(zSetOps).count("z", 0, 10);
+    }
+
     public static class DemoUser {
         private Long id;
         private String name;
@@ -168,6 +325,12 @@ class RedisUtilsTest {
 
         public void setName(String name) {
             this.name = name;
+        }
+    }
+
+    public static class Unserializable {
+        public String getValue() {
+            throw new IllegalStateException("boom");
         }
     }
 }

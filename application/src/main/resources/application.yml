@@ -1,0 +1,96 @@
+# 公共配置：所有 profile 共享的安全默认值（JWT 关闭、CORS 关闭、INFO 日志）。
+# 本地开发使用 dev profile：SPRING_PROFILES_ACTIVE=dev；生产使用 SPRING_PROFILES_ACTIVE=prod。
+server:
+  port: 8080
+
+spring:
+  application:
+    name: project-application
+  data:
+    redis:
+      repositories:
+        # 示例业务使用内存仓储，不启用 Redis Repository。
+        enabled: false
+  mvc:
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+  autoconfigure:
+    # 示例业务不依赖 Redis：排除 Redis 自动装配，框架的 RedisUtils/CacheService 随 StringRedisTemplate 一起不注册。
+    # 接入真实 Redis 时删除本项 exclude，并配置 spring.data.redis.*（口令等敏感项走环境变量）。
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+
+app:
+  # 由 spring-boot-starter-parent 的 Maven 资源过滤替换为项目版本。
+  version: "@project.version@"
+
+framework:
+  web:
+    cors:
+      # 默认不放开跨域；dev/prod profile 按环境单独配置。
+      enabled: false
+  logging:
+    trace-id:
+      # 请求入口生成/透传 traceId，写入 MDC 与响应头，并进入日志格式。
+      enabled: true
+      header-name: X-Request-Id
+      mdc-key: traceId
+    api:
+      # 仅对显式标注 @ApiLog 的接口记录脱敏后的参数与返回值。
+      enabled: true
+      log-args: true
+      log-result: true
+      max-payload-length: 2048
+      extra-sensitive-keys: []
+  jwt:
+    # 默认关闭；框架不提供默认密钥，启用方式见 dev/prod profile 与环境变量说明。
+    enabled: false
+    issuer: project-framework
+    audience: web
+    expiration: 12h
+    clock-skew: 30s
+
+logging:
+  file:
+    path: logs
+  level:
+    root: info
+    com.hpny.framework: info
+    com.hpny.app: info
+
+management:
+  # 只暴露健康与构建信息：env/beans/configprops 等含敏感信息的端点默认不对外暴露。
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      # 默认不展示组件细节，避免向上游泄漏数据库/Redis 等内部拓扑。
+      show-details: never
+      probes:
+        # 开启 liveness/readiness 探针分组，供容器编排平台使用。
+        enabled: true
+  # 各 info contributor 的开关在 management.info.* 下（不是 management.endpoint.info.*）。
+  info:
+    # 允许把 info.* 配置（application.yml / profile / 环境变量）合并进 /actuator/info。
+    env:
+      enabled: true
+    # JVM 版本信息有助于排查字段类型/加密算法兼容问题。
+    java:
+      enabled: true
+    # 宿主机操作系统信息通常不必要，默认关闭。
+    os:
+      enabled: false
+    # build-info.properties（由 maven build-info 目标生成）。
+    build:
+      enabled: true
+
+# 由 spring-boot-maven-plugin 的 build-info 目标生成的信息会自动合并进 /actuator/info；
+# 这里只补充固定的应用元数据，版本以 git/构建产物为准。
+info:
+  app:
+    name: ${spring.application.name}
+    description: ${spring.application.description:project-application}

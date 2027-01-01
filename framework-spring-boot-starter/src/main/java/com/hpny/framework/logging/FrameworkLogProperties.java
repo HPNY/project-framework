@@ -28,6 +28,7 @@ public class FrameworkLogProperties {
         private boolean logResult = true;
         private int maxPayloadLength = 2048;
         private List<String> extraSensitiveKeys = new ArrayList<>();
+        private List<String> debugRawKeys = new ArrayList<>();
 
         public boolean isEnabled() {
             return enabled;
@@ -67,6 +68,18 @@ public class FrameworkLogProperties {
 
         public void setExtraSensitiveKeys(List<String> extraSensitiveKeys) {
             this.extraSensitiveKeys = extraSensitiveKeys;
+        }
+
+        /**
+         * 对应配置 {@code framework.logging.api.debug-raw-keys}：受控明文调试字段名白名单，
+         * 仅在 dev/local profile 下生效；默认空，配置值会去除首尾空白、忽略空项并去重。
+         */
+        public List<String> getDebugRawKeys() {
+            return debugRawKeys;
+        }
+
+        public void setDebugRawKeys(List<String> debugRawKeys) {
+            this.debugRawKeys = new ArrayList<>(DebugRawKeysPolicy.normalize(debugRawKeys));
         }
     }
 

@@ -98,7 +98,9 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 记录字段：`outcome`（success/failure/error）、`target`、`httpMethod`、`uri`、`elapsedMs`、`args`、`result` 或 `error`。
 - 不记录请求头、Authorization、查询字符串、文件内容或流内容。
 - 业务异常（`BusinessException` 且 HTTP 状态 < 500）记 WARN，不打印堆栈；其他异常记 ERROR 并带堆栈后原样抛出。
-- `LogSanitizer` 先复制调用方的 `ObjectMapper` 并注册日志专用序列化器（嵌套 `byte[]`、`MultipartFile` 只输出长度/文件名），再把敏感字段整值替换为 `"***"`，最后按 `max-payload-length` 截断。每个请求单独处理，不共享可变序列化状态。
+- `ApiLogAspect` 将方法形参名（可用时）传给 `LogSanitizer.sanitizeArguments`，参数以命名对象记录，使 `token`/`password` 即使值看起来普通也按名脱敏。`LogSanitizer` 先复制调用方的 `ObjectMapper` 并注册日志专用序列化器（嵌套 `byte[]`、`MultipartFile`、Servlet 对象与流只输出摘要），再把敏感字段整值替换为 `"***"`；所有字符串叶子、表单/query 值、JSON 文本节点与错误摘要还会经过 `sanitizeText`，掩盖紧凑 JWT、Bearer 令牌、PEM 私钥与敏感 `key=value` 片段，最后按 `max-payload-length` 截断。每个请求单独处理，不共享可变序列化状态。
+- 受控本地排障：`framework.logging.api.debug-raw-keys`（默认空）由 `DebugRawKeysPolicy` 仅在 active/default profiles 含 `dev` 或 `local` 时解析；其它 profile 下一律忽略并在启动时告警。生效时同样打印启动告警，且只对名称精确匹配、值为 `String`/`CharSequence`/`Character` 的参数/结果字段输出明文——容器、数组、`byte[]`、`MultipartFile`、Servlet 对象与安全摘要仍脱敏，明文值不再经过 `sanitizeText` 内容脱敏。自动装配的 `ApiLogAspect` 注入该集合；保留的两参构造器始终使用空集合，因此业务自行注册的切面不会继承白名单。
+- 失败诊断：`errorSummary` 仅追加直接 cause 的**简单类名**（如 `(cause=SignatureException)`），不输出 cause message，因此 JWT 失败可定位而不会泄漏其文本。
 
 ### 5.2 MDC 与日志模板
 
@@ -121,6 +123,7 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - 解析失败统一抛 `JwtTokenException`（HTTP 401）；过期与非法在消息上区分，但对外错误码一致。
 - `clock-skew` 默认 30 秒、最大 300 秒，缓解多节点时钟偏差。
 - 密钥轮换：签发头携带当前 `kid`（`framework.jwt.kid`，默认 `primary`）；`framework.jwt.previous-keys` 中的旧密钥只参与验签、不再签发。轮换时把旧密钥连同其 `kid` 加入 `previous-keys`、替换当前 `secret`/`kid`，旧令牌在过期前仍可用；超过令牌有效期后移除旧密钥即可。带 `kid` 的令牌严格使用对应密钥验签（未知 kid 直接判无效）；升级前不带 `kid` 的历史令牌会依次尝试当前密钥与 `previous-keys`。配置重复 kid、空 kid、非法/过短旧密钥会在启动时快速失败。
+- 不依赖 token 的排障：为 `com.hpny.framework.security.JwtService` 打开 DEBUG 后，每次校验失败输出一行 `jwt_validation_failed reason=<expired|malformed|bad-signature|unsupported|missing-claim|invalid|missing-token> kid=<清洗后 kid 或 -> fingerprint=<12 位十六进制>`。`fingerprint` 为 `SHA-256(token)` 前 12 位小写十六进制，`kid` 取自令牌头并清洗为 `[A-Za-z0-9._:-]`、截断到 64 字符。日志不包含 token、其声明与异常 message；DEBUG 关闭时不计算指纹、不解析令牌头。这正是默认脱敏仍可排障的原因：用指纹关联，需要解析原文时只在 `dev`/`local` 配合 `debug-raw-keys` 在本机进行。
 - **不包含**：用户登录、密码校验、角色权限、刷新令牌、吊销列表。这些需结合 Spring Security、Redis 与会话策略实现；在需要退出即失效的场景，不能只依赖无状态 JWT。
 
 ## 7. 扩展方式
@@ -132,6 +135,7 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 | 自定义 JWT 声明 | `createToken(subject, claims)`；保留字段不可覆盖 |
 | 跳过某个接口日志 | 不标 `@ApiLog`，或 `@ApiLog(args=false, result=false)` |
 | 追加脱敏字段 | `framework.logging.api.extra-sensitive-keys` |
+| 本地明文排障 | `dev`/`local` profile 下的 `framework.logging.api.debug-raw-keys`；其它环境忽略并告警 |
 | 自定义脱敏规则 | 提供自己的 `LogSanitizer` Bean，或替换 `ApiLogAspect` |
 | 自定义缓存实现 | 定义自己的 `CacheService` Bean（如本地 / 两级缓存），框架的 `RedisCacheService` 用 `@ConditionalOnMissingBean` 让位 |
 | 自定义 CORS | 开启属性配置，或自行注册 `WebMvcConfigurer` 并关闭 `framework.web.cors.enabled` |
@@ -147,21 +151,33 @@ TraceIdFilter finally ── 恢复 MDC 原值，避免线程复用串号
 - Redis 封装只覆盖常用子集；高级命令通过 `RedisUtils.getTemplate()` 使用原生模板。
 - `CacheService` 只提供 JSON 对象缓存的最小契约；`getOrLoad` 的“只加载一次”只保证**单个 JVM 内**成立，
   多实例仍可能各自加载一次。框架不提供 Caffeine / 二级缓存，热点 key 场景请自定义 `CacheService` 实现。
-- `framework-test` 的 `@FrameworkRedisTest` 需要可用的 Docker（本机或 CI）；检测不到 Docker 时相关测试自动跳过而不是失败。默认镜像为 `redis:7-alpine`，可用系统属性 `framework.test.redis.image` 覆盖。
+- `framework-test` 的 `@FrameworkRedisTest` 需要可用的 Docker（本机或 CI）；检测不到 Docker 时默认自动跳过。设置系统属性 `-Dframework.test.redis.require-docker=true` 后（自带 CI 在 `docker info` 预检后会设置）缺失 Docker 将直接使构建失败而不是跳过。默认镜像为 `redis:7-alpine`，可用系统属性 `framework.test.redis.image` 覆盖。
 - 出站 HTTP 脱敏日志只覆盖通过注入的 `HttpClient` Bean 发起的调用（开启 `framework.http.logging.enabled` 时由 `SanitizedHttpClient` 包装）；`HttpUtils` 不传 client 的重载使用内部 `defaultClient()`，不经过包装；只结构化记录 JSON 与 `x-www-form-urlencoded` 类型的 body，其它类型只记占位；超过 `max-body-length` 整体不记录；不覆盖 RestTemplate / WebClient / OkHttp。
-- `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。
+- `RequestLock` 不是可重入锁，也不自动续期，不适用于需要强互斥且执行时间不可预估的长任务。key 使用带版本前缀的 `v2` SHA-256 格式；滚动发布期间新旧实例不共享锁（旧 key 按 TTL 自然过期），`@RequestLock.delimiter` 仅为源码兼容保留。
 - JWT 不包含刷新/吊销，Redis 不包含连接重试/熔断；示例不包含数据库访问层。
 - 证件工具只覆盖“结构化证件”：`IdCardUtils` 支持居民身份证（15/18 位）与港澳台居民居住证（18 位，地址码 81/82/83）——它们共用 GB 11643 结构与 MOD 11-2 校验位。护照、通行证等没有校验位、也没有内嵌生日与性别的证件不在 `IdCardUtils` 范围内；`PassportUtils` 仅做护照号的格式与字符集校验，**不能**核验真伪。证件真实性必须由第三方实名核验接口保证。
 - 升到 Spring Boot 4 需要额外处理 Jackson 3（包名 `com.fasterxml.jackson.*` → `tools.jackson.*`，且异常改为 unchecked）：受影响的只有 `LogSanitizer` 与 `RedisUtils` 两个文件；其余代码只用 `jakarta.*`，而 3 与 4 共用同一命名空间。
+- SM3 需要 BouncyCastle：`bcprov-jdk18on` 在 `framework-core` 中是 `optional` 依赖、**不会传递**，调用 `HashUtils.sm3Hex(...)` 的项目必须自行声明；SHA-256 / SHA-512 / HMAC-SHA256 开箱即用。
+- `@ApiLog` 解析的是**最具体方法**，因此在 JDK 动态代理（`proxy-target-class=false`）下写在实现类方法上的注解仍然生效。
+
+### 运行时端点
+
+`application` 依赖 `spring-boot-starter-actuator` 并生成构建元数据（`build-info` 目标）。暴露范围刻意收窄：
+
+- `GET /actuator/health` —— 聚合状态；开启探针后同时提供 `/actuator/health/liveness` 与 `/actuator/health/readiness`，供容器编排使用。
+- `GET /actuator/info` —— 仅 `app`（来自 `info.*`）、`build`（制品/版本/时间）与 `java`（JVM）；`os` 关闭以减小载荷。
+- 其余端点保持关闭：`env`、`beans`、`configprops`、`mappings` 不暴露，且 `show-details=never`，调用方无法据此推断内部拓扑。
+- 可选 `openapi` Maven profile 引入 springdoc（`/v3/api-docs`、`/swagger-ui/index.html`）；默认关闭，保持依赖面最小。
 
 ## 9. 测试策略
 
 - 纯工具用标准向量与边界输入测试（如 SM3/SHA/HMAC 标准摘要、AES-GCM 篡改、严格日期、身份证校验位）。
 - Starter 用 JUnit 5 + Mockito 测试 Spring 行为边界；统一异常处理用独立 MockMvc 验证真实状态码与响应结构。
 - 示例工程用 `@SpringBootTest` + MockMvc 验证自动装配、过滤器、切面、异常处理、JWT 开关的真实组合，并捕获日志断言未出现原始密码/令牌。
-- `framework-test` 提供 `@FrameworkRedisTest`（Testcontainers 真实 Redis，无 Docker 时自动跳过）与 `JwtTestFactory`（随机密钥的测试 JWT 工厂）；`examples/demo-app` 中的用例同时作为脚手架模板的测试样例。
+- `framework-test` 提供 `@FrameworkRedisTest`（Testcontainers 真实 Redis，无 Docker 时默认跳过，`require-docker=true` 时强制失败）与 `JwtTestFactory`（随机密钥的测试 JWT 工厂）；`examples/demo-app` 中的用例同时作为脚手架模板的测试样例。
 - 出站 HTTP 脱敏日志用本地 `com.sun.net.httpserver.HttpServer` 与 Logback `ListAppender` 捕获日志，断言原始密码/令牌不出现，同时验证请求体原样送达服务端、响应未被修改、异步与失败路径。
 - 非 Web 启动由 `NonWebAutoConfigurationTest` 证明：用 `FilteredClassLoader` 隐藏 `org.springframework.web` / `jakarta.servlet` / `jakarta.validation` / `org.aspectj` / `org.springframework.data.redis` 后，核心自动装配上下文仍可启动。
+- 每次 push 在 GitHub Actions 的 JDK 17/21 矩阵上执行带 JaCoCo 的 `./mvnw -B clean verify`（Redis 测试通过 `require-docker=true` 强制运行），随后用 `bash scripts/verify-coverage.sh` 校验收行/分支门槛（core 90%/80%、starter 85%/75%、application 85%/60%、总计 85%/75%）。
 - 脚手架脚本通过生成 `order-service` 并运行其测试完成验证。
 
 ## 10. 脚手架中的 MapStruct 与 Lombok

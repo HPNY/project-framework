@@ -7,6 +7,7 @@ import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.Optional;
 
@@ -138,9 +139,10 @@ public final class SystemUtils {
      */
     public static Optional<String> localIp() {
         try {
-            InetAddress local = InetAddress.getLocalHost();
-            if (local != null && !local.isLoopbackAddress()) {
-                return Optional.of(local.getHostAddress());
+            Optional<String> local = firstUsableIpv4(Collections.enumeration(
+                    Collections.singletonList(InetAddress.getLocalHost())));
+            if (local.isPresent()) {
+                return local;
             }
         } catch (UnknownHostException ignored) {
             // 容器里很常见，转到网卡遍历
@@ -152,16 +154,31 @@ public final class SystemUtils {
                 if (networkInterface.isLoopback() || !networkInterface.isUp()) {
                     continue;
                 }
-                Enumeration<InetAddress> addresses = networkInterface.getInetAddresses();
-                while (addresses.hasMoreElements()) {
-                    InetAddress address = addresses.nextElement();
-                    if (address instanceof Inet4Address && !address.isLoopbackAddress()) {
-                        return Optional.of(address.getHostAddress());
-                    }
+                Optional<String> address = firstUsableIpv4(networkInterface.getInetAddresses());
+                if (address.isPresent()) {
+                    return address;
                 }
             }
         } catch (SocketException ignored) {
             // 拿不到网卡信息，交给调用方按"未知"处理
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 从候选地址中选出第一个非回环的 IPv4 地址。
+     *
+     * <p>纯解析逻辑，拆成包内方法便于单元测试覆盖 IPv6、回环地址与无可用地址等场景。</p>
+     *
+     * @param addresses 候选地址枚举，可为 {@code null}
+     * @return 第一个可用 IPv4 地址；没有可用地址时为空
+     */
+    static Optional<String> firstUsableIpv4(Enumeration<InetAddress> addresses) {
+        while (addresses != null && addresses.hasMoreElements()) {
+            InetAddress address = addresses.nextElement();
+            if (address instanceof Inet4Address && !address.isLoopbackAddress()) {
+                return Optional.of(address.getHostAddress());
+            }
         }
         return Optional.empty();
     }

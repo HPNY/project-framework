@@ -42,6 +42,9 @@ class HttpUtilsTest {
     /** /always-500 端点：记录被调用次数，用于验证 500 不被重试。 */
     private static final AtomicInteger serverErrorCounter = new AtomicInteger();
 
+    /** /retry-429 端点：前两次返回 429，之后成功。 */
+    private static final AtomicInteger tooManyRequestsCounter = new AtomicInteger();
+
     @BeforeAll
     static void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -59,6 +62,13 @@ class HttpUtilsTest {
                 return;
             }
             respond(exchange, 200, "recovered");
+        });
+        server.createContext("/retry-429", exchange -> {
+            if (tooManyRequestsCounter.incrementAndGet() <= 2) {
+                respond(exchange, 429, "slow down");
+                return;
+            }
+            respond(exchange, 200, "recovered-429");
         });
         server.createContext("/slow", exchange -> {
             try {
@@ -149,6 +159,15 @@ class HttpUtilsTest {
         assertTrue(result.body().contains("empty="), result.body());
     }
 
+    @Test
+    void postFormAcceptsNullFormAsEmptyBody() {
+        HttpResult result = HttpUtils.postForm(baseUrl + "/echo", null);
+
+        assertEquals(200, result.statusCode());
+        assertTrue(result.body().contains("method=POST"), result.body());
+        assertTrue(result.body().endsWith("body="), result.body());
+    }
+
     // ------------------------------------------------------------------ 超时与重定向
 
     @Test
@@ -205,6 +224,32 @@ class HttpUtilsTest {
 
         assertEquals(500, result.statusCode());
         assertEquals(1, serverErrorCounter.get());
+    }
+
+    @Test
+    void retriesOn429ThenSucceeds() {
+        tooManyRequestsCounter.set(0);
+        HttpClient client = HttpUtils.newClient();
+
+        HttpResult result = HttpUtils.getWithRetry(client, baseUrl + "/retry-429",
+                HttpUtils.DEFAULT_REQUEST_TIMEOUT, 3);
+
+        assertEquals(200, result.statusCode());
+        assertEquals("recovered-429", result.body());
+        assertEquals(3, tooManyRequestsCounter.get(), "应当在第 3 次尝试时成功");
+    }
+
+    @Test
+    void retriesOptionsAsAnIdempotentMethod() {
+        HttpClient client = HttpUtils.newClient();
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/ok"))
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .build();
+
+        HttpResult result = HttpUtils.sendWithRetry(client, request, 2, Duration.ofMillis(1));
+
+        assertEquals(200, result.statusCode());
+        assertEquals("ok", result.body());
     }
 
     @Test

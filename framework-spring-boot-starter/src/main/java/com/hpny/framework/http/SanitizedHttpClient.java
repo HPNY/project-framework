@@ -132,13 +132,20 @@ public class SanitizedHttpClient extends HttpClient {
         CompletableFuture<HttpResponse<T>> future = pushPromiseHandler == null
                 ? delegate.sendAsync(outgoing, wrappedHandler)
                 : delegate.sendAsync(outgoing, wrappedHandler, pushPromiseHandler);
-        return future.whenComplete((response, error) -> {
+        CompletableFuture<HttpResponse<T>> result = future.whenComplete((response, error) -> {
             if (error != null) {
                 logFailure(startNanos, request, error);
             } else {
                 logSuccess(startNanos, request, response, capture);
             }
         });
+        // 保留「日志写完后调用方 Future 才完成」的顺序，同时把调用方的取消传递到底层请求
+        result.whenComplete((response, error) -> {
+            if (result.isCancelled()) {
+                future.cancel(true);
+            }
+        });
+        return result;
     }
 
     // ---------------------------------------------------------------- 委托方法
@@ -352,9 +359,19 @@ public class SanitizedHttpClient extends HttpClient {
                     ? " reqHeaders=" + formatHeaders(request.headers())
                             + " respHeaders=" + formatHeaders(response.headers())
                     : "";
-            log.info("http_call outcome=success method={} uri={} elapsedMs={} status={}{} reqBody={} respBody={}",
-                    safeText(request.method()), sanitizeUri(request.uri()), elapsedMillis(startNanos),
-                    response.statusCode(), headersPart, describeRequest(capture), describeResponse(capture, response));
+            // 4xx/5xx 同样走本方法（传输成功但业务失败）：outcome 必须反映真实结果，
+            // 否则基于 outcome= 的告警与统计会把失败请求算成成功。
+            int status = response.statusCode();
+            String outcome = status >= 400 ? "http_error" : "success";
+            String message = "http_call outcome=" + outcome
+                    + " method={} uri={} elapsedMs={} status={}{} reqBody={} respBody={}";
+            if (status >= 400) {
+                log.warn(message, safeText(request.method()), sanitizeUri(request.uri()), elapsedMillis(startNanos),
+                        status, headersPart, describeRequest(capture), describeResponse(capture, response));
+            } else {
+                log.info(message, safeText(request.method()), sanitizeUri(request.uri()), elapsedMillis(startNanos),
+                        status, headersPart, describeRequest(capture), describeResponse(capture, response));
+            }
         } catch (Throwable ex) {
             log.debug("记录 HTTP 成功日志失败: {}", ex.toString());
         }
@@ -368,7 +385,7 @@ public class SanitizedHttpClient extends HttpClient {
             Throwable cause = unwrap(error);
             String message = cause.getMessage() == null ? "" : cause.getMessage();
             String summary = cause.getClass().getSimpleName() + ": "
-                    + truncate(safeText(message), MAX_ERROR_LENGTH);
+                    + truncate(safeText(sanitizer.sanitizeText(message)), MAX_ERROR_LENGTH);
             log.warn("http_call outcome=error method={} uri={} elapsedMs={} error={}",
                     safeText(request.method()), sanitizeUri(request.uri()), elapsedMillis(startNanos), summary);
         } catch (Throwable ex) {
@@ -479,7 +496,10 @@ public class SanitizedHttpClient extends HttpClient {
             if (isSensitiveHeader(name)) {
                 value = "***";
             } else {
-                value = truncate(safeText(String.join(",", entry.getValue())), MAX_HEADER_VALUE_LENGTH);
+                // 非敏感头的值也可能带凭据：Referer/Location 常含 access_token、code、预签名参数，
+                // 先经 sanitizeText 做高置信度模式脱敏，再清洗换行并截断。
+                value = truncate(safeText(sanitizer.sanitizeText(String.join(",", entry.getValue()))),
+                        MAX_HEADER_VALUE_LENGTH);
             }
             result.append(name).append('=').append(value);
         }
@@ -558,12 +578,12 @@ public class SanitizedHttpClient extends HttpClient {
             }
             ByteBuffer copy = buffer.duplicate();
             while (copy.hasRemaining()) {
-                int room = limit + 1 - out.size();
+                long room = (long) limit + 1 - out.size();
                 if (room <= 0) {
                     tooLarge = true;
                     return;
                 }
-                int length = Math.min(room, copy.remaining());
+                int length = (int) Math.min(room, copy.remaining());
                 byte[] bytes = new byte[length];
                 copy.get(bytes);
                 out.write(bytes, 0, length);

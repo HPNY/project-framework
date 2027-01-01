@@ -47,6 +47,13 @@ class MaskedSerializerTest {
         assertEquals("P@ssw0rd!", credentials.password, "脱敏只发生在序列化阶段");
     }
 
+    @Test
+    void masksNonStringValuesInsteadOfFailingSerialization() throws Exception {
+        assertEquals("138****8000",
+                serialized(new NumericProfile(13800138000L)).get("mobile").asText());
+        assertEquals("****", serialized(new NumericProfile(1234L)).get("mobile").asText());
+    }
+
     private JsonNode serialized(Object value) throws Exception {
         return mapper.readTree(mapper.writeValueAsString(value));
     }
@@ -93,6 +100,19 @@ class MaskedSerializerTest {
 
         public String getIdCard() {
             return idCard;
+        }
+    }
+
+    static class NumericProfile {
+        @Masked(MaskType.MOBILE)
+        private final Long mobile;
+
+        NumericProfile(Long mobile) {
+            this.mobile = mobile;
+        }
+
+        public Long getMobile() {
+            return mobile;
         }
     }
 }

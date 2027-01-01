@@ -21,7 +21,7 @@ import java.util.Arrays;
  * <p><b>序列化器绝不抛异常</b>：值不符合预期（例如 {@link MaskType#ID_CARD} 遇到护照号）
  * 时退化为整值打码，而不是让响应整体失败。</p>
  */
-public class MaskedSerializer extends JsonSerializer<String> implements ContextualSerializer {
+public class MaskedSerializer extends JsonSerializer<Object> implements ContextualSerializer {
 
     private MaskType maskType = MaskType.ALL;
 
@@ -36,8 +36,13 @@ public class MaskedSerializer extends JsonSerializer<String> implements Contextu
     }
 
     @Override
-    public void serialize(String value, JsonGenerator gen, SerializerProvider serializers) throws IOException {
-        gen.writeString(mask(value));
+    public void serialize(Object value, JsonGenerator gen, SerializerProvider serializers) throws IOException {
+        if (value == null) {
+            gen.writeNull();
+            return;
+        }
+        // 注解可标在任意字段上（如数字型手机号/卡号）：统一转成文本脱敏，避免 toString 前强转 String 抛 ClassCastException
+        gen.writeString(mask(String.valueOf(value)));
     }
 
     private String mask(String value) {

@@ -51,6 +51,47 @@ class CsvUtilsTest {
     }
 
     @Test
+    void writesSingleNullFieldAsQuotedEmptyFieldInsteadOfBlankLine() throws IOException {
+        List<String> nullFieldRow = Collections.<String>singletonList(null);
+        java.io.StringWriter writer = new java.io.StringWriter();
+
+        CsvUtils.write(writer, Collections.singletonList(nullFieldRow));
+
+        assertEquals("\"\"\r\n", writer.toString());
+        assertEquals(Collections.singletonList(Collections.singletonList("")),
+                CsvUtils.read(new StringReader(writer.toString())));
+    }
+
+    @Test
+    void distinguishesEmptyRowFromSingleEmptyOrNullFieldAfterRoundTrip() throws IOException {
+        List<String> nullFieldRow = Collections.<String>singletonList(null);
+        List<List<String>> rows = Arrays.<List<String>>asList(
+                Collections.emptyList(),
+                Collections.singletonList(""),
+                nullFieldRow,
+                Collections.emptyList());
+        java.io.StringWriter writer = new java.io.StringWriter();
+
+        CsvUtils.write(writer, rows);
+
+        List<List<String>> expected = Arrays.<List<String>>asList(
+                Collections.emptyList(),
+                Collections.singletonList(""),
+                Collections.singletonList(""),
+                Collections.emptyList());
+        assertEquals(expected, CsvUtils.read(new StringReader(writer.toString())));
+    }
+
+    @Test
+    void readsTrailingEmptyFieldsEscapedQuotesAndEmptyInput() throws IOException {
+        assertEquals(Arrays.asList(Arrays.asList("a", ""), Arrays.asList("", "")),
+                CsvUtils.read(new StringReader("a,\r\n,\r\n")));
+        assertEquals(Collections.singletonList(Collections.singletonList("a\"b")),
+                CsvUtils.read(new StringReader("\"a\"\"b\"")));
+        assertTrue(CsvUtils.read(new StringReader("")).isEmpty());
+    }
+
+    @Test
     void readsLfCrAndBom() throws IOException {
         List<List<String>> rows = CsvUtils.read(new StringReader("\uFEFFa,b\n1,2\r3,4"));
 
@@ -65,6 +106,11 @@ class CsvUtilsTest {
         IOException error = assertThrows(IOException.class,
                 () -> CsvUtils.read(new StringReader("\"a,b")));
         assertTrue(error.getMessage().contains("引号未闭合"));
+    }
+
+    @Test
+    void rejectsUnclosedQuoteEvenAfterContentAndNewlines() {
+        assertThrows(IOException.class, () -> CsvUtils.read(new StringReader("x,\"line1\nline2")));
     }
 
     @Test

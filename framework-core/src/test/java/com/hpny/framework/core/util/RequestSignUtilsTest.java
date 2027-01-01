@@ -72,4 +72,28 @@ class RequestSignUtilsTest {
         assertThrows(NullPointerException.class, () -> RequestSignUtils.canonicalString(
                 "GET", "/pay", Collections.emptyMap(), null, "n"));
     }
+
+    @Test
+    void encodesNullParameterValueAsEmptyString() {
+        Map<String, String> params = new LinkedHashMap<>();
+        params.put("empty", null);
+        params.put("flag", "1");
+
+        assertEquals("GET\n/pay\nempty=&flag=1\n1\nn",
+                RequestSignUtils.canonicalString("GET", "/pay", params, "1", "n"));
+    }
+
+    @Test
+    void rejectsNewlinesInTimestampAndNonceAndNullKeys() {
+        assertThrows(IllegalArgumentException.class, () -> RequestSignUtils.canonicalString(
+                "GET", "/pay", Collections.emptyMap(), "1\n2", "n"));
+        assertThrows(IllegalArgumentException.class, () -> RequestSignUtils.canonicalString(
+                "GET", "/pay", Collections.emptyMap(), "1", "n\r2"));
+        Map<String, String> nullKey = new LinkedHashMap<>();
+        nullKey.put(null, "1");
+        assertThrows(NullPointerException.class, () -> RequestSignUtils.canonicalString(
+                "GET", "/pay", nullKey, "1", "n"));
+        assertThrows(NullPointerException.class, () -> RequestSignUtils.sign(
+                "GET", "/pay", Collections.emptyMap(), "1", "n", null));
+    }
 }

@@ -58,6 +58,21 @@ class DateTimeUtilsTest {
     }
 
     @Test
+    void parsesValuesPaddedWithUnicodeWhitespace() {
+        assertEquals(SAMPLE_DATE, DateTimeUtils.parseDate("\u3000 2024-05-17 \u00A0"));
+        assertEquals(SAMPLE_DATE_TIME,
+                DateTimeUtils.parseDateTime("\u3000 2024-05-17 09:08:07 \u00A0"));
+        assertEquals(SAMPLE_DATE, DateTimeUtils.parseDate("\u3000" + "2024-05-17", "yyyy-MM-dd"));
+        assertEquals(LocalDateTime.of(2024, 5, 17, 9, 8),
+                DateTimeUtils.parseDateTime(" 2024/05/17 09:08 ", "yyyy/MM/dd HH:mm"));
+    }
+
+    @Test
+    void customPatternKeepsQuotedLiterals() {
+        assertEquals("2024年05月17日", DateTimeUtils.format(SAMPLE_DATE, "yyyy'年'MM'月'dd'日'"));
+    }
+
+    @Test
     void dayBoundaries() {
         assertEquals(LocalDateTime.of(2024, 5, 17, 0, 0), DateTimeUtils.startOfDay(SAMPLE_DATE));
         assertEquals(SAMPLE_DATE.atTime(LocalTime.MAX), DateTimeUtils.endOfDay(SAMPLE_DATE));
@@ -84,6 +99,18 @@ class DateTimeUtilsTest {
     }
 
     @Test
+    void coversRemainingQuarterAndHalfYearBoundaries() {
+        assertEquals(LocalDate.of(2024, 1, 1), DateTimeUtils.firstDayOfQuarter(LocalDate.of(2024, 2, 15)));
+        assertEquals(LocalDate.of(2024, 3, 31), DateTimeUtils.lastDayOfQuarter(LocalDate.of(2024, 2, 15)));
+        assertEquals(LocalDate.of(2024, 10, 1), DateTimeUtils.firstDayOfQuarter(LocalDate.of(2024, 12, 31)));
+        assertEquals(LocalDate.of(2024, 12, 31), DateTimeUtils.lastDayOfQuarter(LocalDate.of(2024, 12, 31)));
+        assertEquals(LocalDate.of(2024, 1, 1), DateTimeUtils.firstDayOfHalfYear(LocalDate.of(2024, 6, 30)));
+        assertEquals(LocalDate.of(2024, 6, 30), DateTimeUtils.lastDayOfHalfYear(LocalDate.of(2024, 6, 30)));
+        assertEquals(LocalDate.of(2024, 7, 1), DateTimeUtils.firstDayOfHalfYear(LocalDate.of(2024, 7, 1)));
+        assertEquals(LocalDate.of(2024, 12, 31), DateTimeUtils.lastDayOfHalfYear(LocalDate.of(2024, 7, 1)));
+    }
+
+    @Test
     void ageAndDayCounting() {
         assertEquals(23, DateTimeUtils.age(LocalDate.of(2000, 2, 29), LocalDate.of(2024, 2, 28)));
         assertEquals(24, DateTimeUtils.age(LocalDate.of(2000, 2, 29), LocalDate.of(2024, 2, 29)));
@@ -102,5 +129,8 @@ class DateTimeUtilsTest {
         assertTrue(reversed.getMessage().contains("2024-01-02"), reversed.getMessage());
         assertThrows(IllegalArgumentException.class,
                 () -> DateTimeUtils.fullWeeks(LocalDate.of(2024, 1, 2), LocalDate.of(2024, 1, 1)));
+        assertEquals(0, DateTimeUtils.age(LocalDate.of(2024, 5, 17), LocalDate.of(2024, 5, 17)));
+        assertThrows(ArithmeticException.class,
+                () -> DateTimeUtils.daysInclusive(LocalDate.MIN, LocalDate.MAX));
     }
 }

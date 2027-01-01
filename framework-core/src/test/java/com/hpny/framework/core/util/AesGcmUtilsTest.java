@@ -69,4 +69,20 @@ class AesGcmUtilsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> AesGcmUtils.decrypt(new byte[30], null));
     }
+
+    @Test
+    void supportsAllValidKeyLengthsAndEmptyPlaintext() {
+        for (int keyLength : new int[]{16, 24, 32}) {
+            byte[] key = new byte[keyLength];
+            for (int i = 0; i < key.length; i++) {
+                key[i] = (byte) (i + 1);
+            }
+            assertEquals("", AesGcmUtils.decryptFromBase64(AesGcmUtils.encryptToBase64("", key), key));
+            assertArrayEquals(new byte[]{1, 2, 3},
+                    AesGcmUtils.decrypt(AesGcmUtils.encrypt(new byte[]{1, 2, 3}, key), key));
+        }
+        assertThrows(NullPointerException.class, () -> AesGcmUtils.encryptToBase64(null, new byte[16]));
+        assertThrows(SecurityException.class, () -> AesGcmUtils.decryptFromBase64(
+                Base64.getEncoder().encodeToString(new byte[12]), new byte[16]));
+    }
 }

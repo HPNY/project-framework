@@ -62,7 +62,7 @@ public final class BeanMapUtils {
      * 把 Bean 的可读属性转成 Map，键为属性名；值为 {@code null} 的属性会被跳过。
      *
      * @param bean 源对象，不能为 {@code null}
-     * @return 属性名到属性值的 Map，保持属性声明顺序
+     * @return 属性名到属性值的 Map，顺序由 JDK {@link Introspector} 决定（当前实现为属性名字典序），调用方不应依赖
      * @throws NullPointerException 入参为 {@code null}
      * @throws IllegalStateException 读取属性失败（getter 抛异常、内省失败等）
      */
@@ -98,7 +98,8 @@ public final class BeanMapUtils {
      *
      * <p>类型处理规则：类型兼容时直接赋值；目标是 {@link String} 时用
      * {@link String#valueOf(Object)} 转换；其余不兼容的情况抛异常，
-     * 避免静默丢数据。Map 中多余的键会被忽略。</p>
+     * 避免静默丢数据。数值转整数/长整数/短整数/字节时必须精确且不越界，
+     * 带小数部分或溢出的输入直接抛异常，不会静默截断或回绕。Map 中多余的键会被忽略。</p>
      *
      * @param map 源 Map，可为 {@code null}（返回一个空 Bean）
      * @param type 目标类型，需要有无参构造器与 setter
@@ -187,15 +188,9 @@ public final class BeanMapUtils {
     private static Object coerceNumber(Object value, Class<?> targetType) {
         Number number = value instanceof Number
                 ? (Number) value
-                : parseNumber(String.valueOf(value).trim());
+                : parseNumber(CharUtils.strip(String.valueOf(value)));
         if (number == null) {
             return null;
-        }
-        if (targetType == int.class || targetType == Integer.class) {
-            return number.intValue();
-        }
-        if (targetType == long.class || targetType == Long.class) {
-            return number.longValue();
         }
         if (targetType == double.class || targetType == Double.class) {
             return number.doubleValue();
@@ -203,13 +198,47 @@ public final class BeanMapUtils {
         if (targetType == float.class || targetType == Float.class) {
             return number.floatValue();
         }
+        Long integral = exactLong(number);
+        if (integral == null) {
+            return null;
+        }
+        if (targetType == int.class || targetType == Integer.class) {
+            if (integral < Integer.MIN_VALUE || integral > Integer.MAX_VALUE) {
+                return null;
+            }
+            return integral.intValue();
+        }
+        if (targetType == long.class || targetType == Long.class) {
+            return integral;
+        }
         if (targetType == short.class || targetType == Short.class) {
-            return number.shortValue();
+            if (integral < Short.MIN_VALUE || integral > Short.MAX_VALUE) {
+                return null;
+            }
+            return integral.shortValue();
         }
         if (targetType == byte.class || targetType == Byte.class) {
-            return number.byteValue();
+            if (integral < Byte.MIN_VALUE || integral > Byte.MAX_VALUE) {
+                return null;
+            }
+            return integral.byteValue();
         }
         return null;
+    }
+
+    /**
+     * 把任意 Number 精确转换为 long；带小数部分或超出 long 范围时返回 null，
+     * 避免 {@link Number#longValue()} 等窄化方法静默截断或回绕。
+     */
+    private static Long exactLong(Number number) {
+        try {
+            java.math.BigDecimal decimal = number instanceof java.math.BigDecimal
+                    ? (java.math.BigDecimal) number
+                    : new java.math.BigDecimal(number.toString());
+            return decimal.longValueExact();
+        } catch (ArithmeticException | NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static Number parseNumber(String text) {

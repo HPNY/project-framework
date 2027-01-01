@@ -51,10 +51,11 @@ public final class PassportUtils {
      * 去除首尾空白并转为大写；空白输入返回 {@code null}。
      */
     public static String normalize(String passportNo) {
-        if (passportNo == null) {
+        String stripped = CharUtils.strip(passportNo);
+        if (stripped == null) {
             return null;
         }
-        String normalized = passportNo.trim().toUpperCase(Locale.ROOT);
+        String normalized = stripped.toUpperCase(Locale.ROOT);
         return normalized.isEmpty() ? null : normalized;
     }
 
@@ -75,7 +76,8 @@ public final class PassportUtils {
             throw new IllegalArgumentException("护照号码不能为空");
         }
         if (!isValid(normalized)) {
-            throw new IllegalArgumentException("护照号码格式不合法: " + normalized);
+            // 不在异常消息里回显明文证件号，避免被日志记录后造成二次泄漏
+            throw new IllegalArgumentException("护照号码格式不合法");
         }
         return MaskingUtils.maskHeadTail(normalized, MASK_HEAD, MASK_TAIL);
     }

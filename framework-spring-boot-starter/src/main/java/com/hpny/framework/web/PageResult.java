@@ -36,7 +36,8 @@ public class PageResult<T> implements Serializable {
         this.pageNumber = pageNumber;
         this.pageSize = pageSize;
         this.totalNum = totalNum;
-        long pages = totalNum == 0L ? 0L : (totalNum + pageSize - 1L) / pageSize;
+        // 先除后加余数，避免 totalNum 接近 Long.MAX_VALUE 时 (totalNum + pageSize - 1) 溢出
+        long pages = totalNum / pageSize + (totalNum % pageSize == 0L ? 0L : 1L);
         this.totalPage = pages > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) pages;
         this.hasPrevious = pageNumber > 1;
         this.hasNext = pageNumber < this.totalPage;

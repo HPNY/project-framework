@@ -17,8 +17,13 @@ class FrameworkRedisTestConfiguration {
     static final String DEFAULT_IMAGE = "redis:7-alpine";
     static final int REDIS_PORT = 6379;
 
+    /**
+     * 必须显式声明 {@code name = "redis"}：{@code @Bean} 方法返回 {@link GenericContainer} 时，
+     * Spring Boot 在解析连接信息阶段还拿不到容器实例与镜像名，无法据此推导连接名；不声明就不会
+     * 生成 {@code RedisConnectionDetails}，{@code spring.data.redis.host/port} 也就不会指向容器。
+     */
     @Bean
-    @ServiceConnection
+    @ServiceConnection(name = "redis")
     GenericContainer<?> frameworkRedisTestContainer() {
         String image = System.getProperty(IMAGE_PROPERTY, DEFAULT_IMAGE);
         return new GenericContainer<>(DockerImageName.parse(image)).withExposedPorts(REDIS_PORT);

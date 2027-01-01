@@ -24,8 +24,15 @@ project-framework
 │       ├── HttpUtils                  # 基于 JDK HttpClient 的薄封装（超时、安全重试）
 │       ├── HttpResult                 # 响应记录（状态码、响应体、响应头）
 │       ├── HttpTransportException     # 传输层失败——不是 HTTP 状态码
-│       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3、常量时间比较
-│       └── AesGcmUtils                # AES-GCM 认证加密（随机 IV）
+│       ├── HashUtils                  # SHA-256/512、HMAC-SHA256、SM3（需 bcprov）、常量时间比较
+│       ├── AesGcmUtils                # AES-GCM 认证加密（随机 IV）
+│       ├── BooleanUtils               # 宽容解析 1/Y/true/yes/on/t
+│       ├── CharUtils                  # Unicode 感知空白判定与清理
+│       ├── CsvUtils                   # RFC 4180 风格 CSV 读写与流式读取
+│       ├── ZipUtils                   # 目录压缩/解包，含限额与 Zip Slip 防护
+│       ├── RequestSignUtils           # 请求签名规范串与验签
+│       ├── AnnotatedFieldUtils        # 按注解扫描字段路径与值
+│       └── BeanDiffUtils              # 深度属性差异与路径
 │   └── .../core/cache
 │       └── CacheService               # 业务对象缓存契约（纯 Java）
 ├── framework-spring-boot-starter      # 自动装配的 Spring Boot Starter
@@ -42,16 +49,22 @@ project-framework
 │       ├── redis                      # RedisUtils
 │       └── lock                       # @RequestLock / @RequestKeyParam / Lua 释放
 ├── framework-test                     # 测试支持（test scope）：@FrameworkRedisTest + JwtTestFactory
+├── application                        # 你的业务应用骨架（可运行、面向生产形态）
+├── modules/                           # 可选的仓库内业务模块（见 scripts/new-module.ps1）
 ├── examples/demo-app                  # 可运行示例，也是脚手架模板
 ├── scripts/new-project.ps1            # 生成独立新项目
+├── scripts/new-module.ps1             # 生成仓库内业务模块
 ├── docs
 │   ├── ARCHITECTURE.md                # 架构、请求流程、扩展点与限制
+│   ├── DEVELOPMENT.md                 # 扩展指南：模块、分层、配置与发布
 │   ├── SECURITY.md                    # 安全措施、默认值与业务侧责任
 │   └── ROADMAP.md                     # 尚未完成的 P1/P2 改进项
 └── pom.xml
 ```
 
 ## 2. 快速开始
+
+> **复制式基座**：本仓库是长期维护的基座；开始一个业务项目时，复制整个仓库后在副本里开发。保留项、删除项与改名建议见 [docs/DEVELOPMENT.zh-CN.md](docs/DEVELOPMENT.zh-CN.md#9-把本仓库复制为项目基座)。
 
 环境要求：**JDK 17+**。**无需安装 Maven**——仓库自带 Maven Wrapper（锁定 Maven 3.9.9），下面所有命令用 `.\mvnw.cmd` 即可（Linux/macOS 用 `./mvnw`）。每次推送都由 GitHub Actions 在 JDK 17/21 矩阵上验证。示例默认不要求本机启动 Redis；只有实际调用 Redis 能力时才需要可用实例。
 
@@ -61,10 +74,14 @@ cd project-framework
 # 运行全部测试并安装到本地 Maven 仓库
 .\mvnw.cmd clean install
 
-# 启动示例（也可以直接 java -jar examples/demo-app/target/framework-example-3.0.0.jar）
-cd examples/demo-app
-.\mvnw.cmd spring-boot:run
+# 启动示例（在仓库根目录执行，Maven Wrapper 在这里）
+.\mvnw.cmd -pl examples/demo-app spring-boot:run
+
+# 也可以直接运行打包后的 jar
+java -jar examples/demo-app/target/framework-example-3.0.0.jar
 ```
+
+`install` 只需一次：可运行模块依赖同仓库的 `framework-*` 制品，干净克隆必须先发布到本地仓库，否则 `spring-boot:run` 解析不到依赖。
 
 验证接口：
 
@@ -82,9 +99,12 @@ $body = @{
 Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/echo" `
   -ContentType "application/json" -Body $body
 
-# 3) 统一业务异常、参数校验、分页与 404
+# 3) 统一业务异常、参数校验与分页
 Invoke-RestMethod "http://localhost:8080/api/demo/business-error"
 Invoke-RestMethod "http://localhost:8080/api/demo/page?pageNumber=1&pageSize=2"
+
+# 不存在的路径返回统一错误体与 404，而不是堆栈
+Invoke-RestMethod "http://localhost:8080/api/demo/not-found" -ErrorAction SilentlyContinue
 
 # 4) RedisUtils 与 @RequestLock（需本机 Redis 可用）
 Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/demo/redis?key=greeting&value=hello"
@@ -112,7 +132,51 @@ Invoke-RestMethod "http://localhost:8080/api/demo/jwt/verify?token=$token"
 
 控制台和日志文件会输出带 `traceId` 的日志，接口访问记录形如 `api_call outcome=success target=DemoController.echo ...`。默认同时写入滚动 INFO 文件与单独 ERROR 文件。
 
-## 3. 快速创建新项目
+## 3. 作为项目基座扩展
+
+本仓库既是框架，也是你后续业务项目的落点。提供三种扩展方式，选定一种并保持统一。
+
+### 3.1 直接在 application/ 内写业务代码
+
+`application/`（`project-application`）是可运行、面向生产形态的 Spring Boot 应用骨架：已按 `web` / `service` / `repository` / `model` / `mapper` 分层，配置了多环境 profile、统一响应与访问日志。启动后把示例业务替换成你的业务即可：
+
+```powershell
+cd project-framework
+.\mvnw.cmd install -DskipTests        # 只需一次：把框架模块发布到本地仓库
+.\mvnw.cmd -pl application spring-boot:run
+
+# 健康/版本探针与示例分页接口
+Invoke-RestMethod "http://localhost:8080/api/v1/system/info"
+Invoke-RestMethod "http://localhost:8080/actuator/health"
+# 可选接口文档：.\mvnw.cmd -pl application -Popenapi spring-boot:run（不要加 -am）
+Invoke-RestMethod "http://localhost:8080/v3/api-docs"
+Invoke-RestMethod "http://localhost:8080/api/v1/examples?pageNumber=1&pageSize=10"
+```
+
+`spring-boot:run` 千万不要加 `-am`：它是直接目标调用，会在 reactor 的每个项目上执行，而框架库模块没有启动类，必然失败。
+
+配置分层：`application.yml` 放公共默认值，`application-dev.yml` 与 `application-prod.yml` 覆盖环境差异（生产用 `SPRING_PROFILES_ACTIVE=prod`）。密钥一律从环境变量读取，禁止提交明文。
+
+### 3.2 新增 Maven 业务模块
+
+用仓库内脚手架在 `modules/` 下新增模块（自动注册到根 POM）：
+
+```powershell
+.\scripts\new-module.ps1 `
+  -ArtifactId order-service `
+  -PackageName com.example.orders `
+  -Description "订单域"
+
+.\mvnw.cmd -pl modules/order-service -am test
+```
+
+生成的模块继承根 POM（Java 17、编译 `-parameters`、MapStruct/Lombok 注解处理器、依赖管理），并依赖 `framework-spring-boot-starter`。在 `application/pom.xml` 中加入 `com.hpny:order-service` 依赖，即可由应用骨架对外提供该模块接口。
+
+### 3.3 生成独立项目
+
+当新项目必须独立仓库维护时，改用模板生成独立工程（见 3.4 节）。
+
+### 3.4 独立项目脚手架
 
 先在本机安装框架（只需一次）：
 
@@ -131,9 +195,11 @@ cd project-framework
   -TargetDirectory ..\order-service
 
 cd ..\order-service
-.\mvnw.cmd test
-.\mvnw.cmd spring-boot:run
+mvn test
+mvn spring-boot:run
 ```
+
+生成的工程不带 Maven Wrapper，需要本机安装 Maven 3.9+。（仓库内的模块与 `application/` 使用仓库自带的 `./mvnw`。）
 
 脚本会：
 
@@ -146,6 +212,8 @@ cd ..\order-service
 
 > 团队协作或换机器时，将 `framework-spring-boot-starter` 与 `framework-core` 发布到内部 Maven 仓库，并把 `<framework.version>` 指向发布版本即可。
 
+完整的分层约定、自动装配扩展点、配置层级与检查清单见 [docs/DEVELOPMENT.zh-CN.md](docs/DEVELOPMENT.zh-CN.md)（[English](docs/DEVELOPMENT.md)）。
+
 ## 4. 已整理的能力
 
 ### 4.1 framework-core（纯 Java）
@@ -156,13 +224,13 @@ cd ..\order-service
 | `BooleanUtils` | 宽容布尔解析：`true/1/y/yes/on/t` 与 `false/0/n/no/off/f`，忽略大小写与 Unicode 空白 | `parse` 对空白返回 null、未知文本抛 `IllegalArgumentException`；`parseBoolean(value, defaultValue)` 对空白/未知返回默认值 |
 | `DateTimeUtils` | 日期时间解析格式化、日/周/月/季/半年边界、周岁、天数与完整周数 | 严格解析，非法日期（如 `2024-02-30`）抛 `DateTimeParseException` 而不是静默纠正；空白输入返回 `null`；`age` 返回 `int` 并在 null / 倒序时抛异常，`daysInclusive` 倒序时抛异常（而不是静默返回 `0`），`format` 即使日期为 null 也会先校验 pattern |
 | `IdCardUtils` | 居民身份证与港澳台居民居住证的 15/18 位校验、出生日期、性别、年龄、15→18 转换、脱敏 | 严格日期校验；空白处理感知 Unicode（全角空格 U+3000 与不换行空格 U+00A0 一并去除）并统一大写；支持 81/82/83 港澳台居住证码段（与身份证同结构同算法，无需新分支）；`mask` 只接受合法号码、非法输入抛异常 |
-| `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；保证非空入参绝不原样返回，首尾覆盖全长时整体打码 |
+| `MaskingUtils` | 通用"保留首尾、隐藏中间"脱敏（`maskHeadTail`） | 从 `IdCardUtils.mask` 抽出的通用基元，供各类证件工具复用；隐藏区间全部打码，首尾覆盖全长时整体打码，绝不让被隐藏位置上的非星号原文出现在返回值中 |
 | `BeanMapUtils` | Bean ↔ `Map<String,Object>` 互转 | 基于 JDK 自带 `Introspector`，遵守 JavaBeans 语义（只处理可读属性，不碰静态/transient/计算属性）；`beanToMap(bean, true)` 可保留 null；`mapToBean` 支持数字与 `String` 互转，**类型不兼容时抛异常而不是静默丢数据** |
 | `AnnotatedFieldUtils` | 按字段注解收集「路径 → 值」，支持嵌套 Bean、集合、Map、数组与继承字段 | 路径形如 `customer.email` / `items[0].price` / `map[key]`；按对象身份去重防循环引用（共享引用只展开一次），null 字段保留，深度上限 32，JDK 类型不反射展开 |
-| `BeanDiffUtils` | 深度属性比较，返回 `Difference(path, before, after)` 列表 | 路径以 `$` 开头；支持 Bean / List / Set / Map / 数组；类型不匹配与 null/非 null 作为差异返回而不是抛异常；循环引用按对象对去重；集合报告 `.size`、数组报告 `.length` |
+| `BeanDiffUtils` | 深度属性比较，返回 `Difference(path, before, after)` 列表 | 路径以 `$` 开头；支持 Bean / List / Set / Map / 数组；不同 Map/List/Set 实现按结构语义比较（数组仍要求类型一致）；类型不匹配与 null/非 null 作为差异返回而不是抛异常；循环引用按对象对去重；集合报告 `.size`、数组报告 `.length` |
 | `FileUtils` | 字节/文本文件读写、Base64 编解码、可读大小、流式 `copy(Path/OutputStream/InputStream)` 与 `forEachLine` | 基于 `Files` 与 `java.util.Base64`，**不用** `sun.misc.BASE64Encoder`；写入时自动创建父目录；大文件走流式路径，不把整个文件载入内存 |
 | `CsvUtils` | UTF-8 CSV 读写（`write` / `read`，支持流式逐行读取） | 记录分隔符 CRLF；含逗号、双引号、CR/LF 的字段加引号，内部双引号写成 `""`；支持多行字段、LF/CR、UTF-8 BOM；引号未闭合抛 `IOException`；空行与单字段空串可区分 |
-| `ZipUtils` | 目录 zip 压缩与解包（`zipDirectory` / `unzip`） | 流式复制不整包载入内存；解包拒绝绝对路径与任何解析后落在目标目录之外的条目（Zip Slip 防护） |
+| `ZipUtils` | 目录 zip 压缩与解包（`zipDirectory` / `unzip`、`ZipLimits`） | 流式复制不整包载入内存；解包默认限额 10,000 条目 / 单条 100 MiB / 总量 1 GiB（可用 `unzip(zip, target, limits)` 覆盖），先写临时文件再替换，拒绝 Zip Slip、非法路径与已有符号链接；`zipDirectory` 跳过符号链接与目标 zip 自身 |
 | `RandomStringUtils` | 安全随机串：`alphanumeric` / `numeric` / `letters` | 用 `SecureRandom` 而非 `java.util.Random`（后者可预测，用于验证码或令牌等同于没有随机性）；javadoc 明确说明不要用它生成密钥 |
 | `IOUtils` | 流拷贝（可带字节上限）、`readBytes`（可设上限）、`readText`、`closeQuietly` | 工具**从不关闭**传入的流——归属始终是调用方；限长读取是防 OOM 护栏，超限立即失败并在消息里带上上限值 |
 | `ResourceUtils` | 读 classpath 资源：`readBytes` / `readText` / `exists` / `toUri` / `openStream` | 查找顺序为上下文 ClassLoader → 自身 ClassLoader → 系统 ClassLoader，普通应用、Spring Boot fat jar 与嵌套加载器下都能找到；容忍前导斜杠 |
@@ -184,14 +252,14 @@ cd ..\order-service
 | `web` | `ErrorCode`、`CommonErrorCode`、`BusinessException` | 业务错误码契约与异常；`ErrorCode.fromCode(enumType, code)` 返回 `Optional`（未知/ null 为空），`requireFromCode` 未知时抛 `IllegalArgumentException` |
 | `web` | `GlobalExceptionHandler`、`ValidationExceptionHandler` | 统一处理业务异常、Bean Validation、类型/参数错误、内容协商 406、上传超限 413、异步超时 503、404/405/415、未知异常；不向客户端泄漏堆栈；`ConstraintViolationException` 由独立的 `ValidationExceptionHandler` 处理（缺少 validation 依赖时不加载） |
 | `web` | `PageQuery`、`PageResult<T>`、`PageUtils` | 1 起始页码；单页 1–200；支持排序字段白名单；与 Spring Data `Page/Pageable` 互转 |
-| `logging` | `@ApiLog`、`ApiLogAspect` | 显式标记需要访问日志的类/方法；记录目标、HTTP 方法、URI、耗时、脱敏参数、脱敏结果；`@ApiLog(level = ApiLog.Level.DEBUG)` 可按接口配置成功路径级别（TRACE/DEBUG/INFO/WARN），级别未开启时跳过脱敏序列化 |
-| `logging` | `LogSanitizer` | 按字段名脱敏密码、令牌、密钥、身份证、手机号、银行卡等；单次序列化流式脱敏（`SanitizingJsonGenerator`），最终字符串按 `max-payload-length` 截断；`sanitizeJson` / `sanitizeForm` / `sanitizeQuery` 供 HTTP 日志复用；文件/流只记录类型或长度 |
+| `logging` | `@ApiLog`、`ApiLogAspect` | 显式标记需要访问日志的类/方法；记录目标、HTTP 方法、URI、耗时、带参数名的脱敏参数、脱敏结果；`@ApiLog(level = ApiLog.Level.DEBUG)` 可按接口配置成功路径级别（TRACE/DEBUG/INFO/WARN），级别未开启时跳过脱敏序列化；日志失败不影响业务结果或原始异常 |
+| `logging` | `LogSanitizer` | 按敏感参数/字段名脱敏（含 `user[password]` 等嵌套写法）；所有字符串叶子与错误摘要再经高置信度内容模式（`sanitizeText`）掩盖：紧凑 JWT、Bearer 令牌、PEM 私钥及 `password=`/`token:` 键值文本；单次序列化流式脱敏（`SanitizingJsonGenerator`），最终字符串按 `max-payload-length` 截断；`sanitizeJson` / `sanitizeForm` / `sanitizeQuery` 供 HTTP 日志复用；文件/流只记录类型或长度 |
 | `logging` | `TraceIdFilter` | 生成/透传安全的 `X-Request-Id`，写入 MDC 与响应头，请求结束恢复 MDC |
 | `logging` | `MdcTaskDecorator` | 跨线程池透传 MDC（`traceId` 等）并恢复工作线程原有上下文；自动注册为 Bean，Spring Boot 自动应用到默认任务执行器，`@Async` 日志保留 traceId |
 | `security` | `JwtService`、`JwtProperties`、`JwtTokenException` | 配置注入的 HS256 JWT 签发/校验；强制校验签发者、受众、算法、过期与必备声明；令牌头携带 `kid`（`framework.jwt.kid`，默认 `primary`），`previous-keys` 支持平滑密钥轮换（旧密钥只验签不签发，兼容无 `kid` 的历史令牌） |
 | `cache` | `CacheService`、`RedisCacheService` | 业务对象缓存契约（JSON 对象）：`get` / `put` / `evict` / `getOrLoad`；`getOrLoad` 在进程内保证并发只加载一次；自动装配为可选，`RedisUtils` 继续保留给底层命令 |
 | `redis` | `RedisUtils` | 精简后的 Redis 常用操作封装与 Jackson JSON 对象读写；`hGet` 返回 `String`、`hGetAll` 返回 `Map<String,String>`；`getObject` / `getList` 的 `deleteOnFailure` 重载在反序列化失败时删除坏 key 并返回 null（默认行为仍抛异常） |
-| `lock` | `@RequestLock`、`@RequestKeyParam`、`RequestLockAspect` | Redis SET NX 原子加锁 + Lua 比对锁值释放；参数/嵌套字段生成 key |
+| `lock` | `@RequestLock`、`@RequestKeyParam`、`RequestLockAspect` | Redis SET NX 原子加锁 + Lua 比对锁值释放；key 采用 v2 长度前缀规范编码（Map/Set/字段顺序无关）并计算 SHA-256，原始参数值不进入 Redis key；`delimiter` 仅为源码兼容保留 |
 | `validation` | `@InArray` | 限定取值必须落在给定集合；`ignoreCase` 与 `allowBlank` 可配，`allowBlank=false` 时 null 与空白都会被拒绝 |
 | `validation` | `@IdCardValid` | 声明式证件号校验，委托给 `IdCardUtils`，规则不会两处漂移 |
 | `validation` | `ValidationUtils` | 编程式校验，**支持分组**；`validate` 抛出的 `BusinessException` 消息与 `GlobalExceptionHandler` 保持同一格式（`字段: 提示; ...`），`violations` 返回原始集合供自行处理 |
@@ -207,7 +275,7 @@ cd ..\order-service
 
 | 组件 | 说明 |
 | --- | --- |
-| `@FrameworkRedisTest` | 一个注解启动真实 Redis：基于 Testcontainers（默认镜像 `redis:7-alpine`）与 Spring Boot `@ServiceConnection`，`RedisUtils` / `CacheService` / `@RequestLock` 自动连向容器；检测不到 Docker 时测试自动跳过 |
+| `@FrameworkRedisTest` | 一个注解启动真实 Redis：基于 Testcontainers（默认镜像 `redis:7-alpine`）与 Spring Boot `@ServiceConnection(name = "redis")`，`RedisUtils` / `CacheService` / `@RequestLock` 自动连向容器；无 Docker 时默认跳过，设置 `-Dframework.test.redis.require-docker=true` 后缺失 Docker 会直接失败（CI 使用） |
 | `JwtTestFactory` | 每次生成新的 32 字节随机密钥，提供可直接使用的 `JwtProperties` / `JwtService`，避免在测试里硬编码密钥 |
 
 ## 5. 核心用法
@@ -266,6 +334,8 @@ public ApiResponse<OrderView> create(@Valid @RequestBody CreateOrderRequest requ
 - 默认脱敏字段包括密码类、`token` / `accessToken` / `refreshToken`、`authorization`、`secret`、`secretKey` / `accessKey` / `apiKey`、`idCard`、`mobile` / `phone`、`bankCard`、`cvv` / `pin`、一次性验证码（`smsCode`、`verifyCode`、`otp`、`captcha`）等，并支持 `extra-sensitive-keys` 追加。
 - `byte[]` 只记录为 `byte[n]`，`MultipartFile` 只记录文件名与大小，Servlet 请求/响应、`BindingResult` 和输入输出流不展开。
 - 日志模板不记录原始请求头、令牌、查询字符串或文件内容。`@ApiLog` 成功记 INFO，业务失败记 WARN，非预期异常记 ERROR 并带堆栈（仅服务端）。
+- JWT 校验失败且 DEBUG 开启时输出 `jwt_validation_failed reason=... kid=... fingerprint=...`，不包含 token 与声明值；`reason` 取值为 `expired`、`malformed`、`bad-signature`、`unsupported`、`missing-claim`、`invalid`、`missing-token`，`fingerprint` 为 `SHA-256(token)` 的前 12 位小写十六进制。`@ApiLog` 的异常摘要还会追加直接 cause 的简单类名，不输出 cause message。
+- 受控本地排障：配置 `framework.logging.api.debug-raw-keys: [token]` 并激活 `dev` 或 `local` profile。仅名称精确匹配且值为 String/CharSequence/Character 的参数/结果字段（如 `token`）输出明文，其余字段继续脱敏；其它 profile 下该配置会被忽略并记录告警，生效时启动日志也会告警。禁止在生产环境启用。
 - 推荐直接复用 `examples/demo-app/src/main/resources/logback-spring.xml`：控制台 + INFO 滚动文件 + 独立 ERROR 文件，每行带 `[traceId=...]`。Starter 自身不放置 `logback-spring.xml`，避免强制覆盖业务项目的日志配置。
 
 ### 5.3 JWT（默认关闭）
@@ -303,6 +373,7 @@ framework:
 - 密钥必须是 **Base64 编码的至少 32 字节随机值**；缺失、格式错误或过短时启动失败。
 - 固定使用 HS256 验签，并校验 `iss`、`aud`、`exp`、`sub`、`jti`、`iat`；附加声明不能覆盖这些保留字段。
 - 本服务是**无状态**的：不包含登录接口、刷新令牌、主动吊销与权限控制。需要退出即失效时，请在业务侧用 Redis 维护 `jti` 黑名单，并在统一过滤器/Spring Security 中接入。
+- 不记录 token 的校验排障：将 `com.hpny.framework.security.JwtService` 调到 DEBUG，查看安全诊断事件 `jwt_validation_failed`（失败原因、清洗后的 `kid`、token 指纹）。需要本地解析 token 时，使用 `-Dspring.profiles.active=dev`/`local` 并配置 `framework.logging.api.debug-raw-keys: [token]`；此时调试日志会包含原始 token，仅限本机使用。
 
 ### 5.4 缓存、Redis 与防重提交
 
@@ -402,7 +473,7 @@ class JwtServiceTest {
 }
 ```
 
-- `@FrameworkRedisTest` 默认使用 `redis:7-alpine` 镜像，可用系统属性 `-Dframework.test.redis.image=redis:7.4-alpine` 覆盖。需要本机或 CI 有可用的 Docker；检测不到 Docker 时，标注该注解的测试会自动跳过，不会失败。
+- `@FrameworkRedisTest` 默认使用 `redis:7-alpine` 镜像，可用系统属性 `-Dframework.test.redis.image=redis:7.4-alpine` 覆盖。需要本机或 CI 有可用的 Docker；检测不到 Docker 时，标注该注解的测试会自动跳过，不会失败。CI 可设置 `-Dframework.test.redis.require-docker=true`，使 Docker 缺失时直接失败而不是静默跳过；仓库自带的工作流会在 `docker info` 预检后启用该参数。
 - 它已包含 `@SpringBootTest`（默认 `MOCK` 环境）；需要 `RANDOM_PORT` 时，在测试类上再直接标 `@SpringBootTest(webEnvironment = ...)`。
 - `JwtTestFactory` 每次生成新的随机密钥；需要把密钥注入 Spring 上下文时，先取一次 `randomSecret()` 保存到变量，再交给 `@DynamicPropertySource`。
 - Testcontainers 是 `framework-test` 的普通依赖（不是 `optional`），使用方无需额外添加；本模块只在 test scope 使用，不会进入生产包。
@@ -461,6 +532,8 @@ framework:
       log-result: true
       max-payload-length: 2048
       extra-sensitive-keys: []
+      # 仅本地排障：只在 dev/local profile 下生效
+      # debug-raw-keys: [token]
   jwt:
     enabled: false                           # 默认关闭
     # secret: ${FRAMEWORK_JWT_SECRET}       # 启用时必填：Base64、解码后至少 32 字节
@@ -486,6 +559,7 @@ framework:
 - CORS 默认不注册；启用时必须提供明确的 `allowed-origin-patterns`。当 `allow-credentials=true` 时，禁止任何包含 `*` 的来源模式（`*`、`https://*.example.com` 等），否则启动报错。
 - `framework.logging.api.enabled=false` 时不注册访问日志切面；`framework.logging.trace-id.enabled=false` 时不注册追踪过滤器。
 - 参数、结果长度超过 `max-payload-length` 时截断并追加截断标记。
+- `framework.logging.api.debug-raw-keys` 是本地调试白名单，仅当 active/default profiles 包含 `dev` 或 `local` 时生效，否则忽略并告警；只对名称精确匹配的 String/CharSequence/Character 值生效，容器与特殊对象仍脱敏。
 - `framework.http.logging.enabled=true` 时 `HttpClient` Bean 是 `SanitizedHttpClient` 装饰器；业务自定义的 `HttpClient` Bean 仍优先生效（可用 `SanitizedHttpClient` 自行包装）。
 - 自定义 `Code`/`Message` 契约或响应字段时，可提供自己的 Bean，框架 Bean 均带 `@ConditionalOnMissingBean` 并让位。**唯一例外是 `traceIdFilter`**：请设置 `framework.logging.trace-id.enabled=false` 后自行注册，以便自行控制过滤器顺序。
 - 更多扩展点、请求链路和限制见 [docs/ARCHITECTURE.zh-CN.md](docs/ARCHITECTURE.zh-CN.md)（英文版：[ARCHITECTURE.md](docs/ARCHITECTURE.md)）。
@@ -500,11 +574,12 @@ framework:
 .\mvnw.cmd test
 ```
 
-- `framework-core`：146 个测试（数值精度与格式化、宽容布尔解析、严格日期、Unicode 空白、证件校验、脱敏基元、摘要与 AES-GCM、Bean↔Map、字段注解扫描与深度比较、循环引用、文件流式 IO、CSV 引号/逗号/CRLF round-trip、zip 与 Zip Slip、请求签名往返、安全随机串、classpath 资源、系统信息、HTTP 调用等）。
-- `framework-spring-boot-starter`：134 个测试（分页、统一异常含 406/413/503、自动装配条件与非 Web 启动、日志脱敏、@ApiLog 级别、MDC 跨线程、JWT kid 与轮换、请求签名、缓存抽象、Redis 返回类型与失败即删除、CORS 通配符拦截、出站 HTTP 脱敏日志、验证约束等）。
-- `framework-test`：6 个测试（JWT 测试工厂的随机密钥、签发与跨实例拒绝校验；`@FrameworkRedisTest` 的注解组合与容器 Bean 注册）。
-- `examples/demo-app`：15 个测试（其中 4 个基于 `@FrameworkRedisTest` 的 Redis 测试需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实上下文、MockMvc 接口、Redis/JWT 演示端点、脱敏日志、JWT 轮换场景、异步 traceId、`JwtTestFactory`、Lombok + MapStruct）。
-- 每次 push 由 GitHub Actions 在 JDK 17/21 矩阵上执行 `./mvnw clean verify` 验证。
+- `framework-core`：194 个测试（数值精度、精确整数转换、Unicode 空白、身份证/护照校验、脱敏、摘要与 AES-GCM、Bean↔Map、字段注解扫描与跨容器实现的结构化深度比较、循环引用、文件流式 IO、CSV round-trip、zip 限额与 Zip Slip/符号链接、请求签名、安全随机串、classpath 资源、系统信息、HTTP 调用与重试等）。
+- `framework-spring-boot-starter`：278 个测试（分页与溢出处理、统一异常含方法参数校验/请求绑定/`ResponseStatusException`、自动装配条件与降级客户端、带参数名的日志脱敏、内容模式脱敏、嵌套敏感参数名与失败兜底、`debug-raw-keys` profile 策略与明文规则、JWT 校验失败诊断（原因/kid/指纹）与日志捕获、`@ApiLog` 日志失败隔离、MDC 跨线程、JWT kid/轮换/必要声明与构造期校验、缓存抽象、Redis 返回类型与失败即删除、CORS 校验、出站 HTTP 脱敏日志/取消/委托、规范化哈希请求锁 key、JSON 生成器脱敏不变量、验证约束等）。
+- `framework-test`：12 个测试（JWT 测试工厂的随机密钥、签发与跨实例拒绝校验；`@FrameworkRedisTest` 的注解组合、容器 Bean 注册与显式 Redis `@ServiceConnection` 连接名；Docker 强制开关）。
+- `application`：17 个测试（应用骨架：上下文加载、MockMvc 覆盖分层示例 CRUD/分页、校验与冲突错误码、系统信息接口、Actuator 健康/信息/探针与暴露范围）。
+- `examples/demo-app`：22 个测试（其中 5 个基于 `@FrameworkRedisTest` 的 Redis 测试需要 Docker，检测不到 Docker 时自动跳过；其余覆盖真实上下文、MockMvc 接口含分页溢出/校验与关闭 JWT 时的端点、JWT 签发/校验端点、脱敏日志、异步 traceId、`JwtTestFactory`、Lombok + MapStruct）。
+- CI 使用 JaCoCo 并执行 `bash scripts/verify-coverage.sh` 校验收覆盖率门槛（core 行/分支 90%/80%，starter 85%/75%，application 85%/60%，总计 85%/75%）。
 
 ## 8. 许可证
 

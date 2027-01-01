@@ -46,6 +46,10 @@ public class RequestLockAspect {
         if (requestLock.expire() <= 0) {
             throw new BusinessException(CommonErrorCode.BAD_REQUEST, "@RequestLock 的 expire 必须大于 0");
         }
+        if (requestLock.timeUnit().toMillis(requestLock.expire()) <= 0) {
+            throw new BusinessException(CommonErrorCode.BAD_REQUEST,
+                    "@RequestLock 的 expire 换算后必须至少为 1 毫秒");
+        }
         String lockKey = RequestLockKeyGenerator.generateKey(joinPoint, requestLock);
         String lockValue = UUID.randomUUID().toString();
         Boolean acquired = stringRedisTemplate.opsForValue()

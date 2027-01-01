@@ -114,7 +114,7 @@ public final class FileUtils {
     public static byte[] fromBase64(String base64) {
         Objects.requireNonNull(base64, "base64 不能为 null");
         try {
-            return Base64.getDecoder().decode(base64.trim());
+            return Base64.getDecoder().decode(CharUtils.strip(base64));
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("不是合法的 Base64 文本", ex);
         }
@@ -156,6 +156,9 @@ public final class FileUtils {
     /**
      * 流式复制文件（不把整个文件载入内存）；目标父目录不存在时自动创建，已存在则覆盖。
      *
+     * <p>源与目标是同一文件（含硬链接、符号链接指向同一文件）时不做任何改动并返回 {@code 0}，
+     * 避免先打开输出流截断源文件导致内容丢失。</p>
+     *
      * @param source 源文件，不能为 {@code null}
      * @param target 目标文件，不能为 {@code null}
      * @return 实际复制的字节数
@@ -164,6 +167,9 @@ public final class FileUtils {
     public static long copy(Path source, Path target) throws IOException {
         Objects.requireNonNull(source, "source 不能为 null");
         Objects.requireNonNull(target, "target 不能为 null");
+        if (Files.exists(target) && Files.isSameFile(source, target)) {
+            return 0L;
+        }
         createParentIfNeeded(target);
         try (InputStream in = Files.newInputStream(source);
              OutputStream out = Files.newOutputStream(target)) {

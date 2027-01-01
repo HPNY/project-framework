@@ -16,18 +16,29 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.Authenticator;
+import java.net.CookieHandler;
 import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -35,6 +46,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -333,6 +345,187 @@ class SanitizedHttpClientTest {
         assertTrue(log.contains("respBody=[empty]"), log);
     }
 
+    @Test
+    void capturesStreamingRequestBodyWithUnknownContentLength() throws Exception {
+        String requestJson = "{\"username\":\"stream-alice\",\"password\":\"stream-secret\"}";
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/json"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofInputStream(
+                        () -> new ByteArrayInputStream(requestJson.getBytes(StandardCharsets.UTF_8))))
+                .build();
+
+        HttpResponse<String> response = client(newLogging())
+                .send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        assertEquals(requestJson, lastJsonRequestBody.get());
+        String log = singleLog();
+        assertTrue(log.contains("\"username\":\"stream-alice\""), log);
+        assertTrue(log.contains("\"password\":\"***\""), log);
+        assertFalse(log.contains("stream-secret"), log);
+    }
+
+    @Test
+    void capturesBodyAtLimitAndDropsBodyOneByteOverLimit() throws Exception {
+        String requestJson = "{\"username\":\"alice\",\"password\":\"limit-secret\"}";
+        int bodyLength = requestJson.getBytes(StandardCharsets.UTF_8).length;
+
+        FrameworkHttpProperties.Logging atLimit = newLogging();
+        atLimit.setMaxBodyLength(bodyLength);
+        client(atLimit).send(jsonPost("/json", requestJson), HttpResponse.BodyHandlers.ofString());
+        String atLimitLog = singleLog();
+        assertTrue(atLimitLog.contains("\"password\":\"***\""), atLimitLog);
+        assertFalse(atLimitLog.contains("limit-secret"), atLimitLog);
+        assertFalse(atLimitLog.contains("reqBody=[body too large"), atLimitLog);
+
+        logAppender.list.clear();
+
+        FrameworkHttpProperties.Logging overLimit = newLogging();
+        overLimit.setMaxBodyLength(bodyLength - 1);
+        client(overLimit).send(jsonPost("/json", requestJson), HttpResponse.BodyHandlers.ofString());
+        String overLimitLog = singleLog();
+        assertTrue(overLimitLog.contains("reqBody=[body too large: >" + (bodyLength - 1) + " bytes]"),
+                overLimitLog);
+        assertFalse(overLimitLog.contains("limit-secret"), overLimitLog);
+    }
+
+    @Test
+    void capturesVendorJsonContentType() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/json"))
+                .header("Content-Type", "application/problem+json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"password\":\"vendor-secret\",\"title\":\"problem\"}"))
+                .build();
+
+        client(newLogging()).send(request, HttpResponse.BodyHandlers.ofString());
+
+        String log = singleLog();
+        assertTrue(log.contains("\"password\":\"***\""), log);
+        assertTrue(log.contains("\"title\":\"problem\""), log);
+        assertFalse(log.contains("vendor-secret"), log);
+    }
+
+    @Test
+    void maxBodyLengthIntegerMaxValueDoesNotOverflowCapture() throws Exception {
+        FrameworkHttpProperties.Logging logging = newLogging();
+        logging.setMaxBodyLength(Integer.MAX_VALUE);
+
+        client(logging).send(jsonPost("/json", "{\"password\":\"max-int-secret\"}"),
+                HttpResponse.BodyHandlers.ofString());
+
+        String log = singleLog();
+        assertTrue(log.contains("\"password\":\"***\""), log);
+        assertFalse(log.contains("max-int-secret"), log);
+        assertFalse(log.contains("body too large"), log);
+    }
+
+    @Test
+    void sendAsyncFailureLogsSanitizedErrorSummary() throws Exception {
+        int unusedPort;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            unusedPort = socket.getLocalPort();
+        }
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + unusedPort + "/unreachable?token=async-query-secret"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"password\":\"async-body-secret\"}", StandardCharsets.UTF_8))
+                .timeout(Duration.ofSeconds(2))
+                .build();
+
+        ExecutionException error = assertThrows(ExecutionException.class,
+                () -> client(newLogging()).sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                        .get(5, TimeUnit.SECONDS));
+
+        assertNotNull(error.getCause());
+        String log = singleLog();
+        assertTrue(log.contains("http_call outcome=error"), log);
+        assertTrue(log.contains("token=***"), log);
+        assertFalse(log.contains("async-query-secret"), log);
+        assertFalse(log.contains("async-body-secret"), log);
+    }
+
+    @Test
+    void sendAsyncCancellationIsPropagatedToDelegateFuture() {
+        CompletableFuture<HttpResponse<String>> delegateFuture = new CompletableFuture<>();
+        SanitizedHttpClient client = new SanitizedHttpClient(
+                new StubHttpClient(delegateFuture), sanitizer(), newLogging());
+
+        CompletableFuture<HttpResponse<String>> future =
+                client.sendAsync(jsonGet("/json"), HttpResponse.BodyHandlers.ofString());
+
+        assertTrue(future.cancel(true));
+        assertTrue(delegateFuture.isCancelled(), "取消返回的 Future 应传递到被包装的客户端");
+    }
+
+    @Test
+    void failureMessageIsSanitizedBeforeLoggingAndExceptionIsPreserved() {
+        String jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+                + "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+        IOException failure = new IOException("connect failed: Authorization: Bearer bearer-secret-123456"
+                + " password=raw-password-123 token=" + jwt);
+        SanitizedHttpClient client = new SanitizedHttpClient(
+                new StubHttpClient(failure), sanitizer(), newLogging());
+
+        IOException thrown = assertThrows(IOException.class,
+                () -> client.send(jsonGet("/json"), HttpResponse.BodyHandlers.ofString()));
+
+        assertSame(failure, thrown);
+        String log = singleLog();
+        assertTrue(log.contains("http_call outcome=error"), log);
+        assertTrue(log.contains("error=IOException: connect failed:"), log);
+        assertTrue(log.contains("password=***"), log);
+        assertFalse(log.contains("bearer-secret-123456"), log);
+        assertFalse(log.contains("raw-password-123"), log);
+        assertFalse(log.contains(jwt), log);
+    }
+
+    @Test
+    void failureMessageIsSanitizedBeforeTruncation() {
+        String longJwt = "eyJ" + "a".repeat(600) + ".eyJ" + "b".repeat(20) + "." + "c".repeat(20);
+        IOException failure = new IOException(longJwt);
+        SanitizedHttpClient client = new SanitizedHttpClient(
+                new StubHttpClient(failure), sanitizer(), newLogging());
+
+        assertThrows(IOException.class,
+                () -> client.send(jsonGet("/json"), HttpResponse.BodyHandlers.ofString()));
+
+        String log = singleLog();
+        assertTrue(log.contains("error=IOException: ***"), log);
+        assertFalse(log.contains("aaaaaaaaaa"), log);
+        assertFalse(log.contains("...(truncated)"), log);
+    }
+
+    @Test
+    void rejectsInvalidConstructionAndNullRequestArguments() {
+        FrameworkHttpProperties.Logging invalid = new FrameworkHttpProperties.Logging() {
+            @Override
+            public int getMaxBodyLength() {
+                return 0;
+            }
+        };
+        assertThrows(IllegalArgumentException.class,
+                () -> new SanitizedHttpClient(HttpUtils.newClient(), sanitizer(), invalid));
+        assertThrows(IllegalArgumentException.class,
+                () -> new FrameworkHttpProperties.Logging().setMaxBodyLength(0));
+        assertThrows(NullPointerException.class,
+                () -> new SanitizedHttpClient(null, sanitizer(), newLogging()));
+        assertThrows(NullPointerException.class,
+                () -> new SanitizedHttpClient(HttpUtils.newClient(), null, newLogging()));
+        assertThrows(NullPointerException.class,
+                () -> new SanitizedHttpClient(HttpUtils.newClient(), sanitizer(), null));
+
+        SanitizedHttpClient client = client(newLogging());
+        assertThrows(NullPointerException.class,
+                () -> client.send(null, HttpResponse.BodyHandlers.ofString()));
+        assertThrows(NullPointerException.class,
+                () -> client.send(jsonGet("/json"), null));
+        assertThrows(NullPointerException.class,
+                () -> client.sendAsync(null, HttpResponse.BodyHandlers.ofString()));
+        assertThrows(NullPointerException.class,
+                () -> client.sendAsync(jsonGet("/json"), null));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private SanitizedHttpClient client(FrameworkHttpProperties.Logging logging) {
@@ -381,6 +574,97 @@ class SanitizedHttpClientTest {
         exchange.sendResponseHeaders(status, bytes.length);
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(bytes);
+        }
+    }
+
+    private static final class StubHttpClient extends HttpClient {
+        private final CompletableFuture<HttpResponse<String>> asyncResult;
+        private final IOException sendFailure;
+
+        StubHttpClient(CompletableFuture<HttpResponse<String>> asyncResult) {
+            this(asyncResult, null);
+        }
+
+        StubHttpClient(IOException sendFailure) {
+            this(null, sendFailure);
+        }
+
+        private StubHttpClient(CompletableFuture<HttpResponse<String>> asyncResult, IOException sendFailure) {
+            this.asyncResult = asyncResult;
+            this.sendFailure = sendFailure;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request,
+                                                                HttpResponse.BodyHandler<T> responseBodyHandler) {
+            return (CompletableFuture<HttpResponse<T>>) (CompletableFuture<?>) asyncResult;
+        }
+
+        @Override
+        public <T> CompletableFuture<HttpResponse<T>> sendAsync(
+                HttpRequest request, HttpResponse.BodyHandler<T> responseBodyHandler,
+                HttpResponse.PushPromiseHandler<T> pushPromiseHandler) {
+            return sendAsync(request, responseBodyHandler);
+        }
+
+        @Override
+        public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> responseBodyHandler)
+                throws IOException {
+            if (sendFailure != null) {
+                throw sendFailure;
+            }
+            throw new UnsupportedOperationException("stub");
+        }
+
+        @Override
+        public Optional<CookieHandler> cookieHandler() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<Duration> connectTimeout() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Redirect followRedirects() {
+            return Redirect.NEVER;
+        }
+
+        @Override
+        public Optional<ProxySelector> proxy() {
+            return Optional.empty();
+        }
+
+        @Override
+        public SSLContext sslContext() {
+            return null;
+        }
+
+        @Override
+        public SSLParameters sslParameters() {
+            return null;
+        }
+
+        @Override
+        public Optional<Authenticator> authenticator() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Version version() {
+            return Version.HTTP_1_1;
+        }
+
+        @Override
+        public Optional<Executor> executor() {
+            return Optional.empty();
+        }
+
+        @Override
+        public WebSocket.Builder newWebSocketBuilder() {
+            throw new UnsupportedOperationException("stub");
         }
     }
 }

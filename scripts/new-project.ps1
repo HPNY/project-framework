@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory = $true)]
     [string]$ArtifactId,
@@ -15,6 +15,14 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($WhatIfPreference) {
+    Write-Host "[WhatIf] 仅演示，不会创建目录或写入任何文件。"
+    Write-Host "ArtifactId=$ArtifactId  PackageName=$PackageName  GroupId=$GroupId  FrameworkVersion=$FrameworkVersion"
+    Write-Host "目标目录=$TargetDirectory"
+    Write-Host "将生成：pom.xml、src/main/java、src/main/resources、src/test、README.md"
+    return
+}
 
 if ($ArtifactId -notmatch '^[a-z][a-z0-9-]*$') {
     throw "ArtifactId 必须以小写字母开头，且只能包含小写字母、数字和连字符，例如 order-service"
@@ -117,7 +125,13 @@ $readme = @'
 
 ## 启动
 
+本骨架依赖 `com.hpny:framework-spring-boot-starter:{{FRAMEWORK_VERSION}}`，首次构建前需要框架已安装到本地仓库：
+
 ```powershell
+cd <基座仓库根目录>
+./mvnw install -DskipTests
+
+cd <本项目目录>
 mvn test
 mvn spring-boot:run
 ```
@@ -131,6 +145,7 @@ mvn spring-boot:run
 3. 示例中的 `DemoController`、`EchoRequest` 与对应测试仅用于演示，可直接删除。
 4. 启用 JWT 前先设置环境变量：`framework.jwt.enabled=true` 与 Base64 编码的 `framework.jwt.secret`（至少 32 字节随机密钥）。
 5. 若框架升级，通过 `pom.xml` 中的 `framework.version` 切换版本。
+6. 建议在新仓库中添加 `.gitignore`（`target/`、`logs/`、`*.log`），避免把构建产物与日志提交进版本库。
 
 ## 说明
 
@@ -141,7 +156,7 @@ mvn spring-boot:run
 - 映射：已预置 MapStruct 1.6.3（`@Mapper(componentModel = "spring")` 可直接编译）与 Lombok；`maven-compiler-plugin` 的 `annotationProcessorPaths` 顺序为 lombok、lombok-mapstruct-binding、mapstruct-processor，不要调换。示例见 `mapper.EchoMapper`。
 - 若不需要 MapStruct / Lombok，删除 pom.xml 中对应依赖、`annotationProcessorPaths` 配置与示例 mapper 即可；新增其它注解处理器时必须一并加入 `annotationProcessorPaths`。
 '@
-$readme = $readme.Replace('{{ARTIFACT_ID}}', $ArtifactId).Replace('{{PACKAGE_NAME}}', $PackageName)
+$readme = $readme.Replace('{{ARTIFACT_ID}}', $ArtifactId).Replace('{{PACKAGE_NAME}}', $PackageName).Replace('{{FRAMEWORK_VERSION}}', $FrameworkVersion)
 Write-Utf8File -Path (Join-Path $target "README.md") -Content $readme
 
 Write-Host "已创建项目：$target"

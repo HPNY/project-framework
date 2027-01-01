@@ -49,4 +49,15 @@ class CorsConfigTest {
 
         assertDoesNotThrow(() -> new CorsConfig(properties));
     }
+
+    @Test
+    void rejectsNullAndBlankOriginsAtStartup() {
+        FrameworkWebProperties nullOrigin = new FrameworkWebProperties();
+        nullOrigin.getCors().setAllowedOriginPatterns(Collections.singletonList(null));
+        assertThrows(IllegalStateException.class, () -> new CorsConfig(nullOrigin));
+
+        FrameworkWebProperties blankOrigin = new FrameworkWebProperties();
+        blankOrigin.getCors().setAllowedOriginPatterns(Collections.singletonList("   "));
+        assertThrows(IllegalStateException.class, () -> new CorsConfig(blankOrigin));
+    }
 }

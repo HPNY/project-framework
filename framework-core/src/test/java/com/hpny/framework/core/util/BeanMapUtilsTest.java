@@ -97,6 +97,63 @@ class BeanMapUtilsTest {
         assertThrows(IllegalStateException.class, () -> BeanMapUtils.mapToBean(map, NoDefaultConstructor.class));
     }
 
+    @Test
+    void mapToBeanCoercesExactIntegralValuesAndRejectsTruncationOrOverflow() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("intValue", "\u3000 42 \u00A0");
+        map.put("longValue", "9223372036854775807");
+        map.put("byteValue", 127);
+        map.put("shortValue", -32768);
+        map.put("doubleValue", "1.5");
+        map.put("floatValue", 2.5d);
+
+        NumberBean bean = BeanMapUtils.mapToBean(map, NumberBean.class);
+
+        assertEquals(42, bean.getIntValue());
+        assertEquals(Long.MAX_VALUE, bean.getLongValue());
+        assertEquals((byte) 127, bean.getByteValue());
+        assertEquals((short) -32768, bean.getShortValue());
+        assertEquals(1.5d, bean.getDoubleValue());
+        assertEquals(2.5f, bean.getFloatValue());
+
+        Map<String, Object> fractional = new LinkedHashMap<>();
+        fractional.put("intValue", "42.9");
+        assertThrows(IllegalStateException.class, () -> BeanMapUtils.mapToBean(fractional, NumberBean.class));
+
+        Map<String, Object> fractionalNumber = new LinkedHashMap<>();
+        fractionalNumber.put("longValue", 1.5d);
+        assertThrows(IllegalStateException.class, () -> BeanMapUtils.mapToBean(fractionalNumber, NumberBean.class));
+
+        Map<String, Object> byteOverflow = new LinkedHashMap<>();
+        byteOverflow.put("byteValue", 300);
+        assertThrows(IllegalStateException.class, () -> BeanMapUtils.mapToBean(byteOverflow, NumberBean.class));
+
+        Map<String, Object> intOverflow = new LinkedHashMap<>();
+        intOverflow.put("intValue", Long.MAX_VALUE);
+        assertThrows(IllegalStateException.class, () -> BeanMapUtils.mapToBean(intOverflow, NumberBean.class));
+
+        Map<String, Object> longOverflow = new LinkedHashMap<>();
+        longOverflow.put("longValue", "9223372036854775808");
+        assertThrows(IllegalStateException.class, () -> BeanMapUtils.mapToBean(longOverflow, NumberBean.class));
+    }
+
+    @Test
+    void mapToBeanRejectsNullForPrimitiveProperty() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("intValue", null);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> BeanMapUtils.mapToBean(map, NumberBean.class));
+        assertTrue(ex.getMessage().contains("intValue"), ex.getMessage());
+    }
+
+    @Test
+    void beanToMapWrapsGetterFailureInIllegalStateException() {
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> BeanMapUtils.beanToMap(new ExplodingBean()));
+        assertTrue(ex.getMessage().contains("读取属性失败"), ex.getMessage());
+    }
+
     public static class Person {
         private String name;
         private Integer age;
@@ -140,6 +197,69 @@ class BeanMapUtilsTest {
 
         public void setValue(String value) {
             // setter
+        }
+    }
+
+    public static class NumberBean {
+        private int intValue;
+        private long longValue;
+        private short shortValue;
+        private byte byteValue;
+        private double doubleValue;
+        private float floatValue;
+
+        public int getIntValue() {
+            return intValue;
+        }
+
+        public void setIntValue(int intValue) {
+            this.intValue = intValue;
+        }
+
+        public long getLongValue() {
+            return longValue;
+        }
+
+        public void setLongValue(long longValue) {
+            this.longValue = longValue;
+        }
+
+        public short getShortValue() {
+            return shortValue;
+        }
+
+        public void setShortValue(short shortValue) {
+            this.shortValue = shortValue;
+        }
+
+        public byte getByteValue() {
+            return byteValue;
+        }
+
+        public void setByteValue(byte byteValue) {
+            this.byteValue = byteValue;
+        }
+
+        public double getDoubleValue() {
+            return doubleValue;
+        }
+
+        public void setDoubleValue(double doubleValue) {
+            this.doubleValue = doubleValue;
+        }
+
+        public float getFloatValue() {
+            return floatValue;
+        }
+
+        public void setFloatValue(float floatValue) {
+            this.floatValue = floatValue;
+        }
+    }
+
+    public static class ExplodingBean {
+        public String getBoom() {
+            throw new IllegalStateException("boom");
         }
     }
 }

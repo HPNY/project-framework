@@ -50,6 +50,22 @@ public final class IdCardUtils {
             "71", "81", "82", "83"
     )));
 
+    /**
+     * 15 位历史身份证允许的行政区划码。
+     *
+     * <p>15 位证件只可能是大陆历史居民身份证，而 81/82/83（港澳台居民居住证）与 71（台湾省预留）
+     * 只存在于 18 位编号体系中。若与 18 位共用同一集合，{@code 810000800101123} 这类结构上
+     * 不可能存在的号码会被判为合法，污染实名/年龄/性别等下游计算。</p>
+     */
+    private static final Set<String> PROVINCE_CODES_15 = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "11", "12", "13", "14", "15",
+            "21", "22", "23",
+            "31", "32", "33", "34", "35", "36", "37",
+            "41", "42", "43", "44", "45", "46",
+            "50", "51", "52", "53", "54",
+            "61", "62", "63", "64", "65"
+    )));
+
     private IdCardUtils() {
     }
 
@@ -163,8 +179,12 @@ public final class IdCardUtils {
 
     private static boolean isValid15(String idCard) {
         return idCard.matches("\\d{15}")
-                && isValidProvince(idCard)
+                && isValidProvince15(idCard)
                 && isValidBirthDate("19" + idCard.substring(6, 12));
+    }
+
+    private static boolean isValidProvince15(String idCard) {
+        return PROVINCE_CODES_15.contains(idCard.substring(0, 2));
     }
 
     private static boolean isValidProvince(String idCard) {

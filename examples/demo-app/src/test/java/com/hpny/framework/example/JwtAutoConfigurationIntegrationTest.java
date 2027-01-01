@@ -58,6 +58,24 @@ class JwtAutoConfigurationIntegrationTest {
                 .andExpect(jsonPath("$.result.issuer").value("project-framework"));
 
         mockMvc.perform(get("/api/demo/jwt/verify").param("token", "invalid-token"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("10401"))
+                .andExpect(jsonPath("$.result").doesNotExist());
+    }
+
+    @Test
+    void blankTokenIsRejectedAsUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/demo/jwt/verify").param("token", ""))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("10401"))
+                .andExpect(jsonPath("$.message").value("登录凭证不能为空"));
+    }
+
+    @Test
+    void verifyWithoutTokenParameterReturnsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/demo/jwt/verify"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("10400"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("token")));
     }
 }

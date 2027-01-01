@@ -2,8 +2,12 @@ package com.hpny.framework.core.util;
 
 import org.junit.jupiter.api.Test;
 
+import java.net.InetAddress;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -63,6 +67,35 @@ class SystemUtilsTest {
         assertNotNull(ip);
         if (ip.isPresent()) {
             assertFalse(ip.get().startsWith("127."), "不应返回回环地址: " + ip.get());
+            assertTrue(ip.get().matches("\\d{1,3}(\\.\\d{1,3}){3}"), "应返回 IPv4 地址: " + ip.get());
         }
+    }
+
+    @Test
+    void firstUsableIpv4SelectsFirstNonLoopbackIpv4Address() throws Exception {
+        List<InetAddress> candidates = Arrays.asList(
+                // IPv6 回环与普通 IPv6 地址应被跳过
+                InetAddress.getByAddress(new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}),
+                InetAddress.getByAddress(new byte[]{(byte) 0xfe, (byte) 0x80, 0, 0, 0, 0, 0, 0,
+                        0, 0, 0, 0, 0, 0, 0, 1}),
+                // IPv4 回环（127.0.0.0/8）应被跳过
+                InetAddress.getByAddress(new byte[]{127, 0, 0, 1}),
+                InetAddress.getByAddress(new byte[]{(byte) 192, (byte) 168, 1, 20}),
+                InetAddress.getByAddress(new byte[]{10, 0, 0, 1}));
+
+        Optional<String> selected = SystemUtils.firstUsableIpv4(Collections.enumeration(candidates));
+
+        assertEquals(Optional.of("192.168.1.20"), selected);
+    }
+
+    @Test
+    void firstUsableIpv4ReturnsEmptyWhenNoCandidateIsUsable() throws Exception {
+        List<InetAddress> candidates = Arrays.asList(
+                InetAddress.getByAddress(new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}),
+                InetAddress.getByAddress(new byte[]{127, 0, 0, 1}),
+                InetAddress.getByAddress(new byte[]{127, 5, 6, 7}));
+
+        assertEquals(Optional.empty(), SystemUtils.firstUsableIpv4(Collections.enumeration(candidates)));
+        assertEquals(Optional.empty(), SystemUtils.firstUsableIpv4(null));
     }
 }

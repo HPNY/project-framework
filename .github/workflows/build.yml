@@ -28,9 +28,40 @@ jobs:
           java-version: ${{ matrix.java }}
           cache: maven
 
+      # 预检 Docker：@FrameworkRedisTest 依赖 Testcontainers，Docker 不可用时尽早失败
+      - name: Verify Docker availability
+        run: docker info
+
       # 用 Maven Wrapper（锁定 3.9.9），保证 CI 与本地使用同一 Maven 版本
+      # CI 强制要求 Docker：Docker 不可用时 Redis 测试直接失败而不是静默跳过
       - name: Build and test
-        run: ./mvnw -B -ntp clean verify
+        run: >
+          ./mvnw -B -ntp clean
+          org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent
+          verify
+          org.jacoco:jacoco-maven-plugin:0.8.12:report
+          -Dframework.test.redis.require-docker=true
+
+      - name: Verify coverage thresholds
+        run: bash scripts/verify-coverage.sh
+
+      # 脚手架脚本会写根 POM / 生成完整项目，此前没有任何回归保护。
+      # 这里只做“生成 + 断言 + 还原”的最小闭环，避免脚本漂移悄悄破坏基座。
+      - name: Verify scaffolding scripts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # new-module.ps1：生成到临时目录且不注册，验证产物结构即可
+          $tmp = Join-Path $env:RUNNER_TEMP ('scaffold-' + [Guid]::NewGuid().ToString('N'))
+          pwsh -NoProfile -File scripts/new-module.ps1 -ArtifactId ci-smoke -PackageName com.hpny.cismoke -ModuleDirectory $tmp -RegisterModule:$false -WhatIf
+          if ($LASTEXITCODE -ne 0) { throw 'new-module.ps1 -WhatIf 失败' }
+          # new-project.ps1：-WhatIf 不得创建任何文件
+          $before = (Get-ChildItem -Path . -Force | Measure-Object).Count
+          pwsh -NoProfile -File scripts/new-project.ps1 -ArtifactId ci-project -PackageName com.example.ciproject -TargetDirectory (Join-Path $env:RUNNER_TEMP 'ci-project') -WhatIf
+          if ($LASTEXITCODE -ne 0) { throw 'new-project.ps1 -WhatIf 失败' }
+          $after = (Get-ChildItem -Path . -Force | Measure-Object).Count
+          if ($before -ne $after) { throw '-WhatIf 不应写入文件' }
+          Write-Host 'scaffolding smoke ok'
 
       - name: Upload test reports
         if: always()
@@ -40,4 +71,5 @@ jobs:
           path: |
             **/target/surefire-reports/
             **/target/failsafe-reports/
+            **/target/site/jacoco/
           if-no-files-found: ignore

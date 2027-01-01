@@ -9,6 +9,8 @@ import com.hpny.framework.web.PageQuery;
 import com.hpny.framework.web.PageResult;
 import com.hpny.framework.web.PageUtils;
 import org.slf4j.MDC;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -63,16 +65,19 @@ public class DemoController {
     @GetMapping("/page")
     public ApiResponse<PageResult<String>> page(@Valid PageQuery query) {
         // 同时演示分页校验与排序字段白名单；不合法时由统一异常处理返回 400。
-        PageUtils.toPageable(query, SORTABLE_FIELDS);
+        Pageable pageable = PageUtils.toPageable(query, SORTABLE_FIELDS);
         List<String> all = new ArrayList<>(SAMPLE_NAMES);
-        if (query.getSortColumn() != null) {
-            Comparator<String> comparator = "desc".equalsIgnoreCase(query.getSortOrder())
+        Sort sort = pageable.getSort();
+        if (sort.isSorted()) {
+            // 直接使用 PageUtils 解析后的排序结果，避免与它 trim/空白判断的口径不一致。
+            Comparator<String> comparator = sort.iterator().next().getDirection().isDescending()
                     ? Comparator.<String>reverseOrder() : Comparator.<String>naturalOrder();
             Collections.sort(all, comparator);
         }
-        int pageNumber = query.getPageNumber() == null ? 1 : query.getPageNumber();
-        int pageSize = query.getPageSize() == null ? PageUtils.DEFAULT_PAGE_SIZE : query.getPageSize();
-        int from = Math.min((pageNumber - 1) * pageSize, all.size());
+        int pageNumber = pageable.getPageNumber() + 1;
+        int pageSize = pageable.getPageSize();
+        // 用 long 计算偏移，避免超大 pageNumber 乘 pageSize 溢出为负数后 subList 越界。
+        int from = (int) Math.min((long) (pageNumber - 1) * pageSize, all.size());
         int to = Math.min(from + pageSize, all.size());
         return ApiResponse.success(PageUtils.of(all.subList(from, to), all.size(), query));
     }

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -135,6 +136,38 @@ class AnnotatedFieldUtilsTest {
         assertEquals(2, result.size());
         assertEquals("x@example.com", result.get("[0].email"));
         assertEquals("y@example.com", result.get("[1].email"));
+    }
+
+    @Test
+    void scansRootMapsAndArraysWithIndexedPaths() {
+        Map<String, LineItem> rootMap = new LinkedHashMap<>();
+        rootMap.put("gift", new LineItem("30.00"));
+        assertEquals(Collections.singletonMap("[gift].price", new BigDecimal("30.00")),
+                AnnotatedFieldUtils.scan(rootMap, Audit.class));
+
+        LineItem[] array = {new LineItem("10.00"), new LineItem("20.00")};
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("[0].price", new BigDecimal("10.00"));
+        expected.put("[1].price", new BigDecimal("20.00"));
+        assertEquals(expected, AnnotatedFieldUtils.scan(array, Audit.class));
+    }
+
+    @Test
+    void sharedReferenceIsExpandedOnceAndDepthIsCappedAt32() {
+        Customer shared = new Customer("shared@example.com");
+        Map<String, Object> sharedResult = AnnotatedFieldUtils.scan(Arrays.asList(shared, shared), Audit.class);
+        assertEquals(Collections.singletonMap("[0].email", "shared@example.com"), sharedResult);
+
+        Node node = new Node("n33");
+        for (int i = 32; i >= 0; i--) {
+            Node parent = new Node("n" + i);
+            parent.next = node;
+            node = parent;
+        }
+        Map<String, Object> deepResult = AnnotatedFieldUtils.scan(node, Audit.class);
+        assertEquals(33, deepResult.size(), deepResult.keySet().toString());
+        assertEquals("n32", deepResult.get("next.".repeat(32) + "name"));
+        assertFalse(deepResult.containsKey("next.".repeat(33) + "name"));
     }
 
     static class Node {

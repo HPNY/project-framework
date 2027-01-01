@@ -74,6 +74,13 @@ class MaskingUtilsTest {
     }
 
     @Test
+    void headAndTailSumOverflowStillMasksEverything() {
+        assertEquals("******", MaskingUtils.maskHeadTail("abcdef", Integer.MAX_VALUE, 1));
+        assertEquals("******", MaskingUtils.maskHeadTail("abcdef", Integer.MAX_VALUE, Integer.MAX_VALUE));
+        assertNull(MaskingUtils.maskHeadTail(null, Integer.MAX_VALUE, Integer.MAX_VALUE));
+    }
+
+    @Test
     void maskedValueKeepsOnlyTheDeclaredEdges() {
         String masked = MaskingUtils.maskHeadTail("11010519491231002X", 6, 4);
         assertTrue(masked.startsWith("110105"));

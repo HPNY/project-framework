@@ -75,6 +75,12 @@ class FileUtilsTest {
     }
 
     @Test
+    void fromBase64ToleratesUnicodeSurroundingWhitespace() {
+        assertEquals("payload", new String(
+                FileUtils.fromBase64("\u3000cGF5bG9hZA==\u00A0"), StandardCharsets.UTF_8));
+    }
+
+    @Test
     void rejectsInvalidBase64() {
         assertThrows(IllegalArgumentException.class, () -> FileUtils.fromBase64("not base64!!"));
         assertThrows(NullPointerException.class, () -> FileUtils.fromBase64(null));
@@ -123,6 +129,21 @@ class FileUtilsTest {
 
         assertEquals(data.length, copied);
         assertArrayEquals(data, Files.readAllBytes(target));
+    }
+
+    @Test
+    void copyingFileOntoItselfIsANoOpInsteadOfTruncating() throws IOException {
+        Path file = FileUtils.writeText(tempDir.resolve("same.txt"), "keep-me");
+
+        long copied = FileUtils.copy(file, file);
+
+        assertEquals(0, copied);
+        assertEquals("keep-me", FileUtils.readText(file));
+    }
+
+    @Test
+    void formatsTerabyteBoundary() {
+        assertEquals("1.0 TB", FileUtils.humanReadableSize(1024L * 1024L * 1024L * 1024L));
     }
 
     @Test

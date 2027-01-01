@@ -40,6 +40,20 @@ class IdCardUtilsTest {
     }
 
     @Test
+    void fifteenDigitIdsRejectHongKongMacauTaiwanPrefixes() {
+        // 81/82/83 是 18 位港澳台居民居住证的地址码，71 是台湾省预留码，
+        // 都不可能出现在 15 位历史身份证上；放行会污染实名/年龄/性别等下游计算。
+        assertFalse(IdCardUtils.isValid("810000800101123"));
+        assertFalse(IdCardUtils.isValid("820000800101123"));
+        assertFalse(IdCardUtils.isValid("830000800101123"));
+        assertFalse(IdCardUtils.isValid("710000800101123"));
+
+        // 合法大陆 15 位仍然通过
+        assertTrue(IdCardUtils.isValid(SAMPLE_15));
+        assertTrue(IdCardUtils.isValid("110105800101123"));
+    }
+
+    @Test
     void rejectsInvalidNumbers() {
         assertFalse(IdCardUtils.isValid(null));
         assertFalse(IdCardUtils.isValid(""));

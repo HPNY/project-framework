@@ -200,6 +200,52 @@ class RedisCacheServiceTest {
         store.put("user:7", "{not-json");
 
         assertThrows(IllegalStateException.class, () -> cacheService.get("user:7", DemoUser.class));
+        assertTrue(store.containsKey("user:7"), "get() 遇到损坏数据不应静默删除 key");
+    }
+
+    @Test
+    void getOrLoadWithNullTtlWritesWithoutExpiry() {
+        Map<String, String> store = connectToStore();
+
+        DemoUser loaded = cacheService.getOrLoad("user:7", DemoUser.class, null,
+                () -> new DemoUser(7L, "loaded"));
+
+        assertEquals("loaded", loaded.getName());
+        assertEquals("{\"id\":7,\"name\":\"loaded\"}", store.get("user:7"));
+        verify(valueOps).set(eq("user:7"), contains("\"id\":7"));
+        verify(valueOps, never()).set(anyString(), anyString(), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
+    void getOrLoadWithNullLoaderResultStillEvictsCorruptValue() {
+        Map<String, String> store = connectToStore();
+        store.put("user:7", "{not-json");
+
+        DemoUser loaded = cacheService.getOrLoad("user:7", DemoUser.class, TTL, () -> null);
+
+        assertNull(loaded);
+        assertFalse(store.containsKey("user:7"));
+        verify(template).delete("user:7");
+    }
+
+    @Test
+    void putRejectsValueThatCannotBeSerializedWithoutWriting() {
+        connectToStore();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> cacheService.put("user:7", new Unserializable(), TTL));
+
+        verify(valueOps, never()).set(anyString(), anyString());
+        verify(valueOps, never()).set(anyString(), anyString(), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
+    void acceptsMinimumOneMillisecondTtl() {
+        connectToStore();
+
+        cacheService.put("user:7", new DemoUser(7L, "loaded"), Duration.ofMillis(1));
+
+        verify(valueOps).set(eq("user:7"), contains("\"id\":7"), eq(1L), eq(TimeUnit.MILLISECONDS));
     }
 
     @Test
@@ -294,6 +340,12 @@ class RedisCacheServiceTest {
 
         public void setName(String name) {
             this.name = name;
+        }
+    }
+
+    public static class Unserializable {
+        public String getValue() {
+            throw new IllegalStateException("boom");
         }
     }
 }

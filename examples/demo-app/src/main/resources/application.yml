@@ -34,6 +34,9 @@ framework:
       log-result: true
       max-payload-length: 2048
       extra-sensitive-keys: []
+      # 仅本地排障：需同时激活 dev/local profile；启用后匹配字段以明文记录
+      # debug-raw-keys:
+      #   - token
   jwt:
     # 默认关闭；启用时必须通过环境变量提供 Base64 编码的至少 32 字节随机密钥。
     enabled: false

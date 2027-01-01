@@ -32,7 +32,7 @@ public final class CsvUtils {
      * 把行数据写入 CSV 文件（UTF-8），父目录不存在时自动创建；已存在则覆盖。
      *
      * @param path 目标文件
-     * @param rows 行数据，每个字段不能为 {@code null}（{@code null} 按空字段写出）
+     * @param rows 行数据；字段可为 {@code null}（按空字段写出）
      * @throws IOException 写入失败
      */
     public static void write(Path path, Iterable<? extends List<String>> rows) throws IOException {
@@ -68,6 +68,10 @@ public final class CsvUtils {
 
     private static void writeField(Writer writer, String value, boolean onlyFieldInRow) throws IOException {
         if (value == null) {
+            if (onlyFieldInRow) {
+                // 单字段行必须写成带引号的空字段，否则会退化成空行，读取时被当成空列表 []
+                writer.write("\"\"");
+            }
             return;
         }
         boolean needsQuote = value.indexOf(',') >= 0 || value.indexOf('"') >= 0

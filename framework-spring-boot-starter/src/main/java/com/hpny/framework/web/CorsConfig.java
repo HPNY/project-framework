@@ -36,6 +36,11 @@ public class CorsConfig implements WebMvcConfigurer {
         if (origins == null || origins.isEmpty()) {
             throw new IllegalStateException("framework.web.cors.enabled=true 时必须配置 allowed-origin-patterns");
         }
+        for (String origin : origins) {
+            if (origin == null || origin.trim().isEmpty()) {
+                throw new IllegalStateException("framework.web.cors.allowed-origin-patterns 不能包含空值");
+            }
+        }
         if (properties.getAllowedMethods() == null || properties.getAllowedMethods().isEmpty()) {
             throw new IllegalStateException("framework.web.cors.allowed-methods 不能为空");
         }

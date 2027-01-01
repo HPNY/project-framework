@@ -47,6 +47,17 @@ class PassportUtilsTest {
     }
 
     @Test
+    void toleratesUnicodeSurroundingWhitespaceLikeOtherDocumentUtils() {
+        String padded = "\u3000" + SAMPLE_E.toLowerCase() + "\u00A0";
+
+        assertTrue(PassportUtils.isValid(padded));
+        assertEquals(SAMPLE_E, PassportUtils.normalize(padded));
+        assertEquals("E*******8", PassportUtils.mask(padded));
+        assertFalse(PassportUtils.isValid("\u3000\u00A0"));
+        assertNull(PassportUtils.normalize("\u3000\u00A0"));
+    }
+
+    @Test
     void maskKeepsOnlyFirstAndLastCharacter() {
         assertEquals("E*******8", PassportUtils.mask(SAMPLE_E));
         assertEquals(SAMPLE_E.length(), PassportUtils.mask(SAMPLE_E).length(), "长度保持不变");
@@ -60,5 +71,13 @@ class PassportUtilsTest {
         assertThrows(IllegalArgumentException.class, () -> PassportUtils.mask(""));
         assertThrows(IllegalArgumentException.class, () -> PassportUtils.mask("abc"));
         assertThrows(IllegalArgumentException.class, () -> PassportUtils.mask("E1234567890"));
+    }
+
+    @Test
+    void maskErrorDoesNotEchoTheRawPassportNumber() {
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> PassportUtils.mask("E1234567890"));
+        assertFalse(ex.getMessage() != null && ex.getMessage().contains("E1234567890"),
+                "异常消息不应包含明文证件号: " + ex.getMessage());
     }
 }

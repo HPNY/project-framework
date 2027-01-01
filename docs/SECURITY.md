@@ -15,12 +15,13 @@ This document records the security measures built into the framework, its secure
 | Insecure symmetric encryption | `AesGcmUtils` uses AES-GCM with a fresh random 12-byte IV per encryption and a 128-bit auth tag; the key is injected entirely by the caller |
 | MD5 and fast digests | No MD5. Provides SHA-256 / SHA-512 / HMAC-SHA256 / SM3 digest primitives plus constant-time comparison |
 | Password storage | **No password hashing is provided**, and fast digests must not be used for passwords. Use a salted slow hash such as Argon2id / scrypt / PBKDF2 / BCrypt |
-| Tokens leaking into logs | Access logging is triggered explicitly by `@ApiLog` and never reads or records headers or tokens; password, token, secret, ID-card, phone and bank-card fields are replaced with `***` automatically |
+| Tokens leaking into logs | Access logging is triggered explicitly by `@ApiLog` and never reads or records headers. Arguments are logged by parameter name and masked by field name; every string value, form/query value, JSON text node and error summary is also masked for compact JWTs, Bearer tokens, PEM private keys and sensitive `key=value` fragments. This is a safety net, not a guarantee against arbitrary custom token formats or encoded secrets — use `@ApiLog(args=false)` where needed |
+| Debug values bypassing masking | `framework.logging.api.debug-raw-keys` is honoured **only** under the `dev`/`local` profile; on any other profile it is ignored and warned about, and every activation logs a startup warning. Even when active it only unmasks exact-matching String/CharSequence/Character fields — containers, arrays, binary data, multipart files and summaries stay masked. Never enable it in production: the raw value bypasses content masking entirely |
 | Binary/file log bloat or leakage | Nested `byte[]` is recorded as length only; `MultipartFile` as filename and size only; streams and servlet objects are never expanded |
 | Stack-trace leakage | Global exception handling writes structured logs; clients receive only a generic message and a stable error code |
 | CORS allowing any origin by default | Off by default; when enabled, origins must be configured explicitly, and wildcard origins are rejected together with credentials |
 | TraceId log injection | Only request IDs matching an 8–64 character allow-list are accepted; anything else is regenerated. MDC is restored after the request |
-| ID/passport masking failing silently | `mask` accepts only valid document numbers and throws otherwise; `MaskingUtils` guarantees a non-empty input is never returned unchanged |
+| ID/passport masking failing silently | `mask` accepts only valid document numbers, throws without echoing the input; `MaskingUtils` masks every hidden character and the whole value when head+tail covers it, and never leaks non-asterisk characters from masked positions |
 
 ## 2. What consumers must handle themselves
 
@@ -39,9 +40,10 @@ This document records the security measures built into the framework, its secure
 
 ### 2.3 Business-side responsibilities
 
-- Log masking is a safety net based on **field names and content shapes**, not a data-classification system. Avoid putting full document numbers, personal data or secrets into ordinary fields of an `@ApiLog`-annotated endpoint; add new sensitive fields to `extra-sensitive-keys` or use `@ApiLog(args=false)`.
+- Log masking is a safety net based on **parameter/field names and high-confidence content shapes**, not a data-classification system. Encoded values, custom token formats, unknown field names and full document numbers in ordinary fields can still slip through; add new sensitive keys to `extra-sensitive-keys`, avoid logging raw business payloads, or use `@ApiLog(args=false)`.
 - `@RequestLock` only prevents rapid duplicate submissions and **does not guarantee cross-request idempotency**. Critical operations still need a unique database constraint or an idempotency table.
 - Local validation can never prove authenticity: `IdCardUtils` / `PassportUtils` only check format and structure. Real identity verification must call a third-party identity-verification service.
+- Troubleshooting is designed to work without raw tokens: failed JWT validation logs a `reason`, a sanitized `kid` and a 12-hex-character `SHA-256` fingerprint, which is enough to correlate a client token with server-side events. Do not switch on `debug-raw-keys` in a shared or production environment to obtain the raw token.
 
 ## 3. Secure defaults at a glance
 
@@ -54,4 +56,6 @@ This document records the security measures built into the framework, its secure
 | `framework.logging.api.log-args` | `true` | Arguments are logged (masked); disable explicitly on sensitive endpoints |
 | `framework.logging.api.log-result` | `true` | Results are logged (masked); disable explicitly on sensitive endpoints |
 | `framework.logging.api.max-payload-length` | `2048` | Caps the size of a single log payload |
+| `framework.logging.api.debug-raw-keys` | `[]` | Local-debug allowlist, effective only under `dev`/`local`; unmasks exact-matching String fields and is ignored elsewhere |
+| Actuator endpoints | `health` + `info` only | `show-details=never`; `env`/`beans`/`configprops`/`mappings` are not exposed, so connection strings, environment variables and bean graphs stay internal |
 | `framework.jwt.clock-skew` | `30s` | Clock-drift tolerance across nodes, capped at 300 seconds |

@@ -5,6 +5,7 @@ import com.hpny.framework.logging.LogSanitizer;
 import com.hpny.framework.redis.RedisUtils;
 import com.hpny.framework.validation.ValidationUtils;
 import com.hpny.framework.web.GlobalExceptionHandler;
+import com.hpny.framework.web.ValidationExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
@@ -46,6 +47,7 @@ class NonWebAutoConfigurationTest {
                     assertThat(context).hasSingleBean(TaskDecorator.class);
                     assertThat(context).hasSingleBean(HttpClient.class);
                     assertThat(context).doesNotHaveBean(GlobalExceptionHandler.class);
+                    assertThat(context).doesNotHaveBean(ValidationExceptionHandler.class);
                     assertThat(context).doesNotHaveBean(LogSanitizer.class);
                     assertThat(context).doesNotHaveBean(ValidationUtils.class);
                     assertThat(context).doesNotHaveBean(RedisUtils.class);

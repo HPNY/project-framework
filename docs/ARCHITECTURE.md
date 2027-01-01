@@ -91,7 +91,9 @@ Aspect order: `RequestLockAspect` uses `Ordered.HIGHEST_PRECEDENCE + 10`, so it 
 - Recorded fields: `outcome` (success/failure/error), `target`, `httpMethod`, `uri`, `elapsedMs`, `args`, and `result` or `error`.
 - Never recorded: headers, `Authorization`, query strings, file contents or stream contents.
 - Business exceptions (`BusinessException` with an HTTP status < 500) are logged at WARN without a stack trace; anything else is logged at ERROR with a stack trace and rethrown unchanged.
-- `LogSanitizer` first copies the consumer's `ObjectMapper` and registers log-only serializers (nested `byte[]` and `MultipartFile` render as length/filename only), then replaces sensitive fields with `"***"`, then truncates to `max-payload-length`. Every request is handled independently; no mutable serialization state is shared.
+- `ApiLogAspect` passes method parameter names (when available) to `LogSanitizer.sanitizeArguments`, so arguments are logged as a named object and `token`/`password` parameters are masked even when their values look ordinary. `LogSanitizer` first copies the consumer's `ObjectMapper` and registers log-only serializers (nested `byte[]`, `MultipartFile`, Servlet objects and streams render as summaries), then replaces sensitive fields with `"***"`; every string leaf, form/query value, JSON text node and error summary is additionally passed through `sanitizeText` to mask compact JWTs, Bearer tokens, PEM private keys and sensitive `key=value` fragments. Finally the output is truncated to `max-payload-length`. Every request is handled independently; no mutable serialization state is shared.
+- Controlled local debugging: `framework.logging.api.debug-raw-keys` (default empty) is resolved by `DebugRawKeysPolicy` only when the active or default profiles include `dev` or `local`; on any other profile it is ignored and startup logs a warning. When active, startup logs a warning too, and only exact-matching parameter/result field names whose values are `String`/`CharSequence`/`Character` are written raw — containers, arrays, `byte[]`, `MultipartFile`, Servlet objects and special summaries stay masked, and no `sanitizeText` content masking is applied to the raw value. The bundled `ApiLogAspect` bean wires the resolved set; the legacy two-argument constructor always keeps the empty set, so a user-registered aspect does not inherit the allowlist.
+- Failure diagnostics: `errorSummary` appends the direct cause's **simple class name** (`(cause=SignatureException)`) but never the cause message, so a JWT failure is traceable without leaking its text.
 
 ### 5.2 MDC and log pattern
 
@@ -114,6 +116,7 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 - Validation failures uniformly throw `JwtTokenException` (HTTP 401). Expired and malformed tokens are distinguishable in the message but share the same external error code.
 - `clock-skew` defaults to 30 seconds with a maximum of 300 seconds, which tolerates clock drift across nodes.
 - Key rotation: issued tokens carry the active `kid` (`framework.jwt.kid`, default `primary`); `framework.jwt.previous-keys` are verify-only. To rotate, move the old key/id into `previous-keys` and replace the current `secret`/`kid`; old tokens remain valid until they expire, after which the old key can be removed. Tokens with `kid` are verified strictly with that key (unknown kid is rejected); legacy tokens without `kid` try the active key then `previous-keys`. Duplicate, blank or invalid old keys fail fast at startup.
+- Troubleshooting without the token: when DEBUG is enabled for `com.hpny.framework.security.JwtService`, every failed verification logs one line `jwt_validation_failed reason=<expired|malformed|bad-signature|unsupported|missing-claim|invalid|missing-token> kid=<sanitized|-> fingerprint=<12 hex chars>`. `fingerprint` is the first 12 lowercase hex characters of `SHA-256(token)` and `kid` is read from the token header, sanitized to `[A-Za-z0-9._:-]` and truncated to 64 characters. The token, its claims and the exception message are never logged; when DEBUG is off, no fingerprint or header parsing is performed. This is what makes the default masking debugging-safe: correlate by fingerprint, parse the token locally only on `dev`/`local` with `debug-raw-keys`.
 - **Not included**: login, password verification, roles and permissions, refresh tokens and a revocation list. These must be built with Spring Security, Redis and a session strategy. Where "logout means invalid" is required, a stateless JWT alone is not sufficient.
 
 ## 7. Extension points
@@ -125,6 +128,7 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 | Custom JWT claims | `createToken(subject, claims)`; reserved names cannot be overridden |
 | Skip logging for an endpoint | Do not annotate with `@ApiLog`, or use `@ApiLog(args=false, result=false)` |
 | Add masking fields | `framework.logging.api.extra-sensitive-keys` |
+| Local raw-value troubleshooting | `framework.logging.api.debug-raw-keys` under the `dev`/`local` profile; the `v2` allowlist is ignored and warned about elsewhere |
 | Custom masking rules | Provide your own `LogSanitizer` bean, or replace `ApiLogAspect` |
 | Custom cache implementation | Declare your own `CacheService` bean (e.g. local or two-level cache); the framework's `RedisCacheService` yields via `@ConditionalOnMissingBean` |
 | Custom CORS | Configure the properties, or register your own `WebMvcConfigurer` and set `framework.web.cors.enabled=false` |
@@ -141,22 +145,34 @@ Appenders are synchronous today. A high-throughput service can wrap them in an `
 - `CacheService` exposes a minimal JSON object-cache contract; `getOrLoad`'s load-once guarantee holds only
   **within a single JVM** — multiple instances may each load once. No Caffeine / second-level cache is
   provided; for hot keys, supply your own `CacheService` implementation.
-- `@FrameworkRedisTest` in `framework-test` requires a working Docker daemon (locally or in CI); when none is detected the annotated tests are skipped instead of failing. The default image is `redis:7-alpine` and can be overridden with the system property `framework.test.redis.image`.
+- `@FrameworkRedisTest` in `framework-test` requires a working Docker daemon (locally or in CI); when none is detected the annotated tests are skipped by default. Set `-Dframework.test.redis.require-docker=true` (the bundled CI workflow does, after `docker info`) to make a missing daemon fail the build instead of skipping. The default image is `redis:7-alpine` and can be overridden with the system property `framework.test.redis.image`.
 - Sanitized outbound HTTP logging only covers calls made through the injected `HttpClient` bean (wrapped by `SanitizedHttpClient` when `framework.http.logging.enabled` is true); `HttpUtils` overloads without a client use the internal `defaultClient()` and bypass the wrapper. Only structured JSON and `x-www-form-urlencoded` bodies are captured; other types are placeholders; bodies over `max-body-length` are skipped entirely. RestTemplate / WebClient / OkHttp are not covered.
-- `RequestLock` is neither reentrant nor auto-renewed, and is not suitable for long tasks with unpredictable duration that need strong mutual exclusion.
+- `RequestLock` is neither reentrant nor auto-renewed, and is not suitable for long tasks with unpredictable duration that need strong mutual exclusion. Keys use a versioned `v2` SHA-256 format; during a rolling deploy old and new instances do not share locks (old keys expire by TTL), and `@RequestLock.delimiter` is source-compatibility only.
 - JWT has no refresh or revocation; Redis has no connection retry or circuit breaking; the example ships no persistence layer.
 - Document utilities cover **"structured" documents only**: `IdCardUtils` supports the Chinese resident ID (15/18 digits) and the HK/Macau/Taiwan residence permit (18 digits, prefixes 81/82/83) — they share the GB 11643 structure and the MOD 11-2 check digit. Opaque documents with no check digit and no embedded birth date or gender — passports, travel permits — are deliberately out of `IdCardUtils`; `PassportUtils` performs only a format and character-set check and **cannot verify authenticity**. Authenticity must come from a third-party identity-verification service.
 - Moving to Spring Boot 4 additionally requires handling Jackson 3 (package `com.fasterxml.jackson.*` → `tools.jackson.*`, and exceptions become unchecked): only `LogSanitizer` and `RedisUtils` are affected. Everything else uses only `jakarta.*`, and 3 and 4 share that namespace.
+- SM3 needs BouncyCastle: `bcprov-jdk18on` is an `optional` dependency of `framework-core` and is **not** transitive, so a project calling `HashUtils.sm3Hex(...)` must declare it itself; SHA-256 / SHA-512 / HMAC-SHA256 work out of the box.
+- `@ApiLog` resolves the **most specific** method, so annotations placed on implementation methods still apply under JDK dynamic proxies (`proxy-target-class=false`).
+
+### Runtime endpoints
+
+`application` depends on `spring-boot-starter-actuator` and generates build metadata (`build-info` goal). Exposure is deliberately narrow:
+
+- `GET /actuator/health` — aggregate status; with probes enabled it also serves `/actuator/health/liveness` and `/actuator/health/readiness` for container orchestration.
+- `GET /actuator/info` — `app` (`info.*`), `build` (artifact/version/time) and `java` (JVM) only; `os` is disabled to keep the payload small.
+- Everything else stays closed: `env`, `beans`, `configprops`, `mappings` are not exposed, and health details are suppressed (`show-details=never`) so a client cannot infer internal topology.
+- The optional `openapi` Maven profile adds springdoc (`/v3/api-docs`, `/swagger-ui/index.html`). It is off by default so the base dependency surface stays minimal.
 
 ## 9. Test strategy
 
 - Plain utilities are tested with standard vectors and boundary inputs (SM3/SHA/HMAC standard digests, AES-GCM tamper detection, strict dates, ID check digits).
 - The starter uses JUnit 5 + Mockito for Spring behaviour boundaries; unified exception handling is verified with a standalone MockMvc so real status codes and response shapes are asserted.
 - The example uses `@SpringBootTest` + MockMvc to verify auto-configuration, filters, aspects, exception handling and the JWT toggle in real combinations, and captures logs to assert that raw passwords and tokens never appear.
-- `framework-test` provides `@FrameworkRedisTest` (a Testcontainers Redis, skipped automatically without Docker) and `JwtTestFactory` (random-key test JWT factory); the cases in `examples/demo-app` also serve as the scaffold template's test samples.
+- `framework-test` provides `@FrameworkRedisTest` (a Testcontainers Redis, skipped without Docker by default and forced to fail when `require-docker=true`) and `JwtTestFactory` (random-key test JWT factory); the cases in `examples/demo-app` also serve as the scaffold template's test samples.
 - Sanitized outbound HTTP logging is tested with a local `com.sun.net.httpserver.HttpServer` plus a Logback `ListAppender`; tests assert that raw passwords/tokens never appear while the original request body reaches the server untouched, the response is unmodified, and async and failure paths are covered.
 - Non-web startup is proven by `NonWebAutoConfigurationTest`: with `FilteredClassLoader` hiding `org.springframework.web`, `jakarta.servlet`, `jakarta.validation`, `org.aspectj` and `org.springframework.data.redis`, the core auto-configuration context still starts.
-- Every push runs `./mvnw -B clean verify` on a JDK 17/21 matrix in GitHub Actions.
+- Every push runs `./mvnw -B clean verify` with JaCoCo on a JDK 17/21 matrix in GitHub Actions (Redis tests forced via `require-docker=true`), then enforces line/branch coverage gates with `bash scripts/verify-coverage.sh` (core 90%/80%, starter 85%/75%, application 85%/60%, total 85%/75%).
+- The scaffolder is verified by generating an `order-service` and running its tests.
 
 ## 10. MapStruct and Lombok in the scaffold
 

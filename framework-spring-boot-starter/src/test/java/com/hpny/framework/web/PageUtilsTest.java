@@ -7,8 +7,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -77,6 +79,56 @@ class PageUtilsTest {
         assertEquals(2, last.getTotalPage());
         assertTrue(last.isHasPrevious());
         assertFalse(last.isHasNext());
+    }
+
+    @Test
+    void computesTotalPageWithoutOverflowForHugeTotal() {
+        PageResult<String> huge = PageUtils.of(Collections.emptyList(), Long.MAX_VALUE, new PageQuery(1, 10));
+        assertEquals(Integer.MAX_VALUE, huge.getTotalPage());
+        assertTrue(huge.isHasNext());
+
+        PageResult<String> exact = new PageResult<>(Collections.singletonList("x"), 1, 10, 10);
+        assertEquals(1, exact.getTotalPage());
+        assertFalse(exact.isHasNext());
+
+        PageResult<String> oneMore = new PageResult<>(Collections.emptyList(), 1, 10, 11);
+        assertEquals(2, oneMore.getTotalPage());
+    }
+
+    @Test
+    void pageResultCopiesListAndValidatesArguments() {
+        List<String> source = new ArrayList<>(Collections.singletonList("a"));
+        PageResult<String> result = new PageResult<>(source, 1, 10, 1);
+        source.add("b");
+        assertEquals(Collections.singletonList("a"), result.getList());
+        assertThrows(UnsupportedOperationException.class, () -> result.getList().add("c"));
+        assertTrue(new PageResult<String>(null, 1, 10, 0).getList().isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> new PageResult<String>(Collections.emptyList(), 0, 10, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PageResult<String>(Collections.emptyList(), 1, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new PageResult<String>(Collections.emptyList(), 1, 10, -1));
+    }
+
+    @Test
+    void blankSortColumnMeansUnsortedAndDefaultsApplyToNullQuery() {
+        PageQuery blankSort = new PageQuery(1, 10);
+        blankSort.setSortColumn("   ");
+        blankSort.setSortOrder("sideways");
+        assertTrue(PageUtils.toPageable(blankSort).getSort().isUnsorted());
+
+        PageQuery trimmedSort = new PageQuery(1, 10);
+        trimmedSort.setSortColumn("  createdAt  ");
+        trimmedSort.setSortOrder(" desc ");
+        Pageable sorted = PageUtils.toPageable(trimmedSort);
+        assertEquals(Sort.Direction.DESC, sorted.getSort().getOrderFor("createdAt").getDirection());
+
+        PageResult<String> defaults = PageUtils.of(null, 0, null);
+        assertEquals(1, defaults.getPageNumber());
+        assertEquals(PageUtils.DEFAULT_PAGE_SIZE, defaults.getPageSize());
+        assertTrue(defaults.getList().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> PageUtils.toPageResult(null));
     }
 
     private void assertBadRequest(Runnable action) {

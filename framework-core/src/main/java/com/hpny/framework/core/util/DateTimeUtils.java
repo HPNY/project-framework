@@ -91,10 +91,11 @@ public final class DateTimeUtils {
     }
 
     public static LocalDate parseDate(String text, String pattern) {
-        if (isBlank(text)) {
+        String normalized = CharUtils.strip(text);
+        if (normalized == null || normalized.isEmpty()) {
             return null;
         }
-        return LocalDate.parse(text.trim(), formatter(pattern));
+        return LocalDate.parse(normalized, formatter(pattern));
     }
 
     /**
@@ -105,10 +106,11 @@ public final class DateTimeUtils {
     }
 
     public static LocalDateTime parseDateTime(String text, String pattern) {
-        if (isBlank(text)) {
+        String normalized = CharUtils.strip(text);
+        if (normalized == null || normalized.isEmpty()) {
             return null;
         }
-        return LocalDateTime.parse(text.trim(), formatter(pattern));
+        return LocalDateTime.parse(normalized, formatter(pattern));
     }
 
     /**

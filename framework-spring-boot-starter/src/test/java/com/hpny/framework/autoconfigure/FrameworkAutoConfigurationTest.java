@@ -5,15 +5,23 @@ import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.function.Supplier;
 import com.hpny.framework.cache.RedisCacheService;
 import com.hpny.framework.core.cache.CacheService;
 import com.hpny.framework.http.SanitizedHttpClient;
 import com.hpny.framework.logging.FrameworkLogProperties;
 import com.hpny.framework.logging.TraceIdFilter;
+import com.hpny.framework.security.JwtService;
+import com.hpny.framework.validation.ValidationUtils;
+import com.hpny.framework.web.CorsConfig;
+import com.hpny.framework.web.GlobalExceptionHandler;
+import com.hpny.framework.web.ValidationExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -33,6 +41,8 @@ class FrameworkAutoConfigurationTest {
     /** 与 {@link ObjectMapper} 同理：真实应用里由 spring-boot-starter-validation 提供。 */
     private static final Validator VALIDATOR =
             Validation.buildDefaultValidatorFactory().getValidator();
+    private static final String JWT_SECRET = Base64.getEncoder().encodeToString(
+            "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8));
 
     private final WebApplicationContextRunner runner = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(
@@ -146,6 +156,58 @@ class FrameworkAutoConfigurationTest {
                     assertThat(context).hasSingleBean(CacheService.class);
                     assertThat(context.getBean(CacheService.class))
                             .isSameAs(UserCacheServiceConfiguration.SERVICE);
+                });
+    }
+
+    @Test
+    void registersCorsConfigOnlyWhenEnabledAndValid() {
+        runner.run(context -> assertThat(context).doesNotHaveBean(CorsConfig.class));
+
+        runner.withPropertyValues("framework.web.cors.enabled=true",
+                        "framework.web.cors.allowed-origin-patterns=https://admin.example.com")
+                .run(context -> assertThat(context).hasSingleBean(CorsConfig.class));
+
+        runner.withPropertyValues("framework.web.cors.enabled=true",
+                        "framework.web.cors.allowed-origin-patterns=*",
+                        "framework.web.cors.allow-credentials=true")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void registersJwtServiceOnlyWhenEnabledWithValidSecret() {
+        runner.run(context -> assertThat(context).doesNotHaveBean(JwtService.class));
+
+        runner.withPropertyValues("framework.jwt.enabled=true", "framework.jwt.secret=" + JWT_SECRET)
+                .run(context -> assertThat(context).hasSingleBean(JwtService.class));
+
+        runner.withPropertyValues("framework.jwt.enabled=true")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void registersValidationBeansWhenValidationIsOnClasspath() {
+        runner.run(context -> {
+            assertThat(context).hasSingleBean(ValidationUtils.class);
+            assertThat(context).hasSingleBean(ValidationExceptionHandler.class);
+            assertThat(context).hasSingleBean(GlobalExceptionHandler.class);
+        });
+    }
+
+    @Test
+    void webStillStartsWithoutValidationClasses() {
+        new WebApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(
+                        FrameworkAutoConfiguration.class,
+                        FrameworkWebAutoConfiguration.class,
+                        FrameworkValidationAutoConfiguration.class,
+                        FrameworkValidationWebAutoConfiguration.class))
+                .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withClassLoader(new FilteredClassLoader("jakarta.validation"))
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(GlobalExceptionHandler.class);
+                    assertThat(context).doesNotHaveBean(ValidationExceptionHandler.class);
+                    assertThat(context).doesNotHaveBean(ValidationUtils.class);
                 });
     }
 

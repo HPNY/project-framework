@@ -67,6 +67,16 @@ class BigDecimalUtilsTest {
                 () -> BigDecimalUtils.div(BigDecimal.ONE, BigDecimal.TEN, -1));
         assertThrows(IllegalArgumentException.class,
                 () -> BigDecimalUtils.round((BigDecimal) null, 2));
+        assertThrows(IllegalArgumentException.class,
+                () -> BigDecimalUtils.add(null, BigDecimal.ONE));
+        assertThrows(IllegalArgumentException.class,
+                () -> BigDecimalUtils.sub(BigDecimal.ONE, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> BigDecimalUtils.mul(null, BigDecimal.ONE));
+        assertThrows(ArithmeticException.class,
+                () -> BigDecimalUtils.div(1.0, 0.0, 2));
+        assertThrows(IllegalArgumentException.class,
+                () -> BigDecimalUtils.percent(1, 2, -1));
     }
 
     @Test

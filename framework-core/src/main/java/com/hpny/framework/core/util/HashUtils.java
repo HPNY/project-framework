@@ -28,6 +28,17 @@ import java.util.Objects;
  * <p><b>null 语义统一</b>：所有重载都对 null 入参抛 {@link NullPointerException}（JDK 惯例），
  * 不会出现“{@code String} 版抛 {@code IllegalArgumentException}、{@code byte[]} 版抛
  * {@code NullPointerException}”这种分裂，调用方因此可以写统一的兜底逻辑。</p>
+ *
+ * <p><b>SM3 需要可选依赖</b>：SM3 由 BouncyCastle 实现，而 {@code bcprov-jdk18on} 在
+ * {@code framework-core} 中是 {@code optional} 依赖，<b>不会</b>随 starter 传递。直接调用
+ * {@link #sm3Hex(String)} / {@link #sm3Hex(byte[])} 而类路径上没有 BouncyCastle 时，
+ * 运行期抛 {@link NoClassDefFoundError}。需要 SM3 的项目必须自行声明：
+ * <pre>{@code <dependency>
+ *   <groupId>org.bouncycastle</groupId>
+ *   <artifactId>bcprov-jdk18on</artifactId>
+ *   <version>1.78.1</version>
+ * </dependency>}</pre>
+ * SHA-256 / SHA-512 / HMAC-SHA256 与常量时间比较只依赖 JDK，开箱即用。</p>
  */
 public final class HashUtils {
 
@@ -58,13 +69,23 @@ public final class HashUtils {
         return toHex(digest("SHA-512", Objects.requireNonNull(data, "data 不能为 null")));
     }
 
-    /** 国密 SM3，入参按 UTF-8 编码。 */
+    /**
+     * 国密 SM3，入参按 UTF-8 编码。
+     *
+     * <p>需要调用方自行引入 BouncyCastle（{@code bcprov-jdk18on}，在 framework-core 中为
+     * optional 依赖），否则运行期抛 {@link NoClassDefFoundError}。</p>
+     */
     public static String sm3Hex(String text) {
         Objects.requireNonNull(text, "text 不能为 null");
         return sm3Hex(text.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** 国密 SM3。 */
+    /**
+     * 国密 SM3。
+     *
+     * <p>需要调用方自行引入 BouncyCastle（{@code bcprov-jdk18on}，在 framework-core 中为
+     * optional 依赖），否则运行期抛 {@link NoClassDefFoundError}。</p>
+     */
     public static String sm3Hex(byte[] data) {
         Objects.requireNonNull(data, "data 不能为 null");
         SM3Digest digest = new SM3Digest();

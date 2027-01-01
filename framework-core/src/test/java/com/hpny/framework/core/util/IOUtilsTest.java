@@ -96,8 +96,17 @@ class IOUtilsTest {
     @Test
     void rejectsNullStreams() {
         assertThrows(NullPointerException.class, () -> IOUtils.copy(null, new ByteArrayOutputStream()));
+        assertThrows(NullPointerException.class, () -> IOUtils.copy(new ByteArrayInputStream(new byte[0]), null));
+        assertThrows(NullPointerException.class, () -> IOUtils.copy(null, new ByteArrayOutputStream(), 1));
         assertThrows(NullPointerException.class, () -> IOUtils.readBytes(null));
         assertThrows(NullPointerException.class, () -> IOUtils.readText(null));
+    }
+
+    @Test
+    void emptyStreamBoundaries() throws IOException {
+        assertEquals(0, IOUtils.copy(new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream()));
+        assertEquals(0, IOUtils.copy(new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream(), 8));
+        assertEquals(0, IOUtils.readBytes(new ByteArrayInputStream(new byte[0]), 1).length);
     }
 
     @Test

@@ -39,6 +39,8 @@
         <module>framework-core</module>
         <module>framework-spring-boot-starter</module>
         <module>framework-test</module>
+        <!-- 生产形态业务应用骨架：排在示例之前，与示例共用同一套父级构建规范 -->
+        <module>application</module>
         <module>examples/demo-app</module>
     </modules>
 
@@ -50,6 +52,7 @@
         <jjwt.version>0.12.5</jjwt.version>
         <mapstruct.version>1.6.3</mapstruct.version>
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
+        <jacoco.version>0.8.12</jacoco.version>
     </properties>
 
     <dependencyManagement>
@@ -69,6 +72,12 @@
                 <artifactId>framework-test</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- 业务应用骨架：可独立运行/部署的聚合应用，版本与框架本体对齐 -->
+            <dependency>
+                <groupId>com.hpny</groupId>
+                <artifactId>project-application</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.mapstruct</groupId>
                 <artifactId>mapstruct</artifactId>
@@ -80,14 +89,110 @@
     <build>
         <pluginManagement>
             <plugins>
-                <plugin>
-                    <groupId>org.apache.maven.plugins</groupId>
-                    <artifactId>maven-compiler-plugin</artifactId>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
                     <configuration>
                         <parameters>true</parameters>
-                    </configuration>
-                </plugin>
-            </plugins>
+                        <!--
+                          注解处理器路径集中在此：子模块只要引入 Lombok / MapStruct，就无需再各自声明
+                          annotationProcessorPaths，从而避免各模块的处理器版本与执行顺序漂移。
+
+                          顺序不可变：lombok → lombok-mapstruct-binding → mapstruct-processor。
+                          MapStruct 必须最后执行，才能读到 Lombok 在编译期生成的 getter/setter；
+                          binding 则让两者共享同一份类型信息。
+
+                          注意：配置 annotationProcessorPaths 后，javac 只在这几个 path 中查找注解处理器，
+                          不再扫描 classpath。此处已把 spring-boot-configuration-processor 一并列入，用于
+                          生成 @ConfigurationProperties 的配置元数据；子模块如还需更多处理器，仍必须自行
+                          声明 annotationProcessorPaths 覆盖本配置——子模块列表优先，父级列表不会被追加。
+                        -->
+                        <annotationProcessorPaths>
+                            <!-- 版本由 Spring Boot BOM 提供，与 spring-boot-starter-parent 对齐 -->
+                            <path>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok</artifactId>
+                                <version>${lombok.version}</version>
+                            </path>
+                            <path>
+                                <groupId>org.projectlombok</groupId>
+                                <artifactId>lombok-mapstruct-binding</artifactId>
+                                <version>${lombok-mapstruct-binding.version}</version>
+                            </path>
+                            <path>
+                                <groupId>org.mapstruct</groupId>
+                                <artifactId>mapstruct-processor</artifactId>
+                                <version>${mapstruct.version}</version>
+                            </path>
+                            <!-- 生成 @ConfigurationProperties 配置元数据；版本由 Spring Boot BOM 的 dependencyManagement 提供，故省略 <version> -->
+                            <path>
+                                <groupId>org.springframework.boot</groupId>
+                                <artifactId>spring-boot-configuration-processor</artifactId>
+                            </path>
+                        </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <!-- JaCoCo 版本集中管理：本地 verify 与 CI 使用同一版本，避免覆盖率报告口径不一致 -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+            </plugin>
+        </plugins>
         </pluginManagement>
+        <plugins>
+            <!--
+              构建环境前置校验：把 JDK 与 Maven 的最低要求固化在父 POM 中，避免在不符合要求的
+              工具链上编译出与 CI 不一致的字节码或依赖解析结果；不满足时立即失败并给出可操作提示。
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>enforce-build-environment</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>[${java.version},)</version>
+                                    <message>构建要求 JDK ${java.version} 及以上：请检查 JAVA_HOME 后重试。</message>
+                                </requireJavaVersion>
+                                <requireMavenVersion>
+                                    <version>[3.9,)</version>
+                                    <message>构建要求 Maven 3.9 及以上：请使用 ./mvnw（wrapper 已锁定 3.9.9）或升级本机 Maven。</message>
+                                </requireMavenVersion>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!--
+              JaCoCo 固定在 verify 阶段：本地 ./mvnw clean verify 与 CI 走同一路径，
+              target/site/jacoco/jacoco.csv 由同一份产物生成，scripts/verify-coverage.sh 因此始终可判定。
+            -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>jacoco-prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>jacoco-report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
     </build>
 </project>
